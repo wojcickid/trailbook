@@ -18,13 +18,15 @@ No accounts, no cloud, no tracking.
 - **Dashboard**: this week, month and year compared with the same period last year, all-time totals,
   weekly distance for the last 12 weeks, streak of weeks with at least one run, recent activities.
 - **Activities**: a list on phones; a sortable table with a detail panel on wide screens.
+- **Records**: running personal bests for 5 km, 10 km, half marathon, marathon, 50 km and 100 km, with
+  the best of the last 12 months, the best of every year and the fastest five.
 - **Two layouts**: one column with bottom tabs on phones, a sidebar and a grid on desktops.
 - **English and Polish**, metric and imperial units, light and dark theme.
 - **Two ways in**: import the free Strava archive (ZIP), or connect through the Strava API for automatic
   updates (requires a Strava subscription, see below). A setup wizard guides you – no config files.
 - **Demo mode**: try everything with generated data, without a Strava account.
 
-Planned: heatmap of routes, activity calendar, personal records, parkrun timeline, race preparation,
+Planned: heatmap of routes, activity calendar, best efforts within longer runs, parkrun timeline, race preparation,
 fitness trend (pace vs heart rate), shoe mileage, year in review.
 
 ## Quick start

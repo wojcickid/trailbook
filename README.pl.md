@@ -18,13 +18,15 @@ Bez kont, bez chmury, bez śledzenia.
 - **Pulpit**: ten tydzień, miesiąc i rok w porównaniu z tym samym okresem rok wcześniej, sumy od
   początku, kilometry z 12 ostatnich tygodni, seria tygodni z bieganiem, ostatnie aktywności.
 - **Aktywności**: lista na telefonie; na szerokim ekranie tabela z sortowaniem i panelem szczegółów.
+- **Rekordy**: rekordy biegowe na 5 km, 10 km, półmaraton, maraton, 50 km i 100 km, z najlepszym wynikiem
+  z ostatnich 12 miesięcy, najlepszym w każdym roku i pięcioma najszybszymi.
 - **Dwa układy**: na telefonie jedna kolumna i zakładki na dole, na komputerze menu z boku i siatka.
 - **Polski i angielski**, jednostki metryczne i imperialne, jasny i ciemny motyw.
 - **Dwie drogi**: import darmowego archiwum Stravy (ZIP) albo połączenie przez Strava API z automatycznym
   pobieraniem (wymaga subskrypcji Strava, zob. niżej). Prowadzi kreator – bez plików konfiguracyjnych.
 - **Tryb demo**: wszystko do wypróbowania na wygenerowanych danych, bez konta w Stravie.
 
-W planach: mapa cieplna tras, kalendarz aktywności, rekordy, oś czasu parkrun, przygotowanie do startu,
+W planach: mapa cieplna tras, kalendarz aktywności, najlepsze odcinki w dłuższych biegach, oś czasu parkrun, przygotowanie do startu,
 forma (tempo a tętno), przebieg butów, podsumowanie roku.
 
 ## Szybki start
