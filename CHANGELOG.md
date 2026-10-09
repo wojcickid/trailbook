@@ -6,6 +6,13 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-10-09
+
+### Fixed
+- After disconnecting Strava, an old synchronisation error (e.g. “inactive application”) was still shown
+  next to imported or demo data. Sync errors are now cleared on disconnect and shown only while connected
+  to the API.
+
 ## [0.3.0] - 2026-10-09
 
 ### Added
@@ -50,7 +57,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - Demo mode with generated, made-up activities.
 - Docker image and Compose file.
 
-[Unreleased]: https://github.com/wojcickid/trailbook/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/wojcickid/trailbook/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/wojcickid/trailbook/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/wojcickid/trailbook/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/wojcickid/trailbook/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/wojcickid/trailbook/releases/tag/v0.1.0
