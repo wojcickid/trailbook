@@ -1,0 +1,17 @@
+services:
+  trailbook:
+    build: .
+    image: trailbook:latest
+    container_name: trailbook
+    restart: unless-stopped
+    ports:
+      - "${TRAILBOOK_PORT:-8090}:8080"
+    environment:
+      TRAILBOOK_PUBLIC_URL: ${TRAILBOOK_PUBLIC_URL:-}
+      TRAILBOOK_SYNC_INTERVAL: ${TRAILBOOK_SYNC_INTERVAL:-3600}
+      TRAILBOOK_DEMO: ${TRAILBOOK_DEMO:-}
+    volumes:
+      - trailbook-data:/data
+
+volumes:
+  trailbook-data:
