@@ -2,19 +2,22 @@
 
 import logging
 import secrets
+import tempfile
 import time
 from contextlib import asynccontextmanager
 from datetime import date
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__, demo, sports, stats
+from . import __version__, archive, demo, sports, stats
 from .config import Config
 from .db import Database
 from .strava import StravaClient, StravaError
@@ -24,6 +27,7 @@ STATIC = Path(__file__).parent / "static"
 LANGUAGES = ("en", "pl")
 UNITS = ("metric", "imperial")
 STATE_TTL = 600  # seconds an OAuth "state" stays valid
+MAX_UPLOAD = 4 * 1024**3  # the Strava export with all activity files can be large
 
 log = logging.getLogger("trailbook")
 
@@ -74,6 +78,7 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
                 "callback_domain": urlparse(uri).hostname,
             },
             "athlete": db.get("athlete"),
+            "last_import": db.get("last_import"),
             "activities": db.activity_count(),
             "sync": syncer.status(),
         }
@@ -163,6 +168,35 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
         _enter_demo(db)
         return {"ok": True}
 
+    @app.post("/api/import")
+    async def import_archive(request: Request, name: str = "", tz: str = "UTC") -> dict[str, Any]:
+        """Body: the Strava export ZIP or activities.csv, sent as-is (no multipart form)."""
+        try:
+            zone = ZoneInfo(tz)
+        except (ZoneInfoNotFoundError, ValueError) as exc:
+            raise HTTPException(400, {"code": "timezone"}) from exc
+        size = 0
+        with tempfile.NamedTemporaryFile(dir=config.data_dir, prefix="upload-", suffix=".tmp") as tmp:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > MAX_UPLOAD:
+                    raise HTTPException(413, {"code": "too_large"})
+                tmp.write(chunk)
+            tmp.flush()
+            if not size:
+                raise HTTPException(400, {"code": "empty"})
+            try:
+                rows = await run_in_threadpool(archive.read_file, Path(tmp.name), zone)
+            except archive.ArchiveError as exc:
+                raise HTTPException(422, {"code": exc.code, "detail": exc.detail}) from exc
+        if db.get("mode") == "demo":
+            db.clear_activities()
+        db.upsert_activities(rows)
+        if db.get("mode") != "strava":
+            db.set("mode", "archive")
+        db.set("last_import", {"at": time.time(), "count": len(rows), "file": name[:200]})
+        return {"imported": len(rows), "total": db.activity_count()}
+
     @app.post("/api/sync")
     def sync_now() -> dict[str, bool]:
         if db.get("mode") != "strava":
@@ -180,7 +214,7 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
             except Exception:  # best effort: the user can also revoke access on strava.com
                 log.warning("Deauthorization failed", exc_info=True)
         db.clear_activities()
-        db.delete("strava_token", "strava_app", "athlete", "mode", "last_sync", "oauth_state")
+        db.delete("strava_token", "strava_app", "athlete", "mode", "last_sync", "oauth_state", "last_import")
         return {"ok": True}
 
     # --- data ---------------------------------------------------------------------------------

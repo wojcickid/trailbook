@@ -119,6 +119,12 @@ table.acts { display: none; }
 .strava-link { color: var(--strava); font-weight: 700; }
 
 /* setup wizard */
+.setup h2.option { color: var(--text); font-size: 17px; margin: 28px 0 0; }
+.setup h2.option + p.muted { margin: 6px 0 0; font-size: 14px; }
+.upload { margin: 12px 0; }
+.upload label.button { display: inline-block; margin: 0; color: var(--on-accent); font-size: 16px; }
+.progress { height: 8px; border-radius: 99px; background: var(--line); margin-top: 12px; overflow: hidden; }
+.progress div { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
 .setup { max-width: 640px; margin: 0 auto; padding: 24px 16px 48px; }
 .setup .card { margin-top: 16px; }
 .setup ol { padding-left: 20px; }

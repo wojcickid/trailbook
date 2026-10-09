@@ -24,6 +24,15 @@ class StravaError(Exception):
     """The API returned an error Trailbook cannot recover from by itself."""
 
 
+class AppInactive(StravaError):
+    """HTTP 403 "Application Status Inactive": since July 2026 Strava requires the owner of an API
+    application to have a paid Strava subscription; without it OAuth works but data requests fail."""
+
+
+class Unauthorized(StravaError):
+    """HTTP 401: access was revoked on strava.com or the token is no longer valid."""
+
+
 class RateLimited(StravaError):
     """HTTP 429. ``retry_at`` is the UNIX time when the next 15-minute window starts."""
 
@@ -81,6 +90,10 @@ class StravaClient:
         )
         if response.status_code == 429:
             raise RateLimited(next_window())
+        if response.status_code == 403 and "Inactive" in response.text:
+            raise AppInactive("Strava API application is inactive (owner has no Strava subscription)")
+        if response.status_code == 401:
+            raise Unauthorized("Strava rejected the access token")
         if response.status_code != 200:
             raise StravaError(f"Activities request failed ({response.status_code}): {response.text[:200]}")
         return response.json()

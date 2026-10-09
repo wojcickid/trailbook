@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 from .db import Database
-from .strava import RateLimited, StravaClient, StravaError, epoch, to_activity
+from .strava import AppInactive, RateLimited, StravaClient, StravaError, Unauthorized, epoch, to_activity
 
 log = logging.getLogger("trailbook.sync")
 
@@ -20,6 +20,7 @@ class SyncState:
     fetched: int = 0  # activities saved during the current/last run
     waiting_until: float = 0  # UNIX time, when paused by the rate limit
     error: str | None = None
+    error_code: str | None = None  # "inactive", "unauthorized" or None (generic); the UI translates it
     last_success: float = 0
 
 
@@ -76,7 +77,8 @@ class Syncer:
             client = self.client()
             if client is None or not self.db.get("strava_token"):
                 return
-            self.state.running, self.state.fetched, self.state.error = True, 0, None
+            self.state.running, self.state.fetched = True, 0
+            self.state.error = self.state.error_code = None
             latest = self.db.latest_start()
             # one hour of overlap: activities edited or uploaded late are picked up again (upsert)
             after = max(0, epoch(latest) - 3600) if latest else 0
@@ -100,6 +102,10 @@ class Syncer:
         except StravaError as error:
             log.warning("Sync failed: %s", error)
             self.state.error = str(error)
+            if isinstance(error, AppInactive):
+                self.state.error_code = "inactive"
+            elif isinstance(error, Unauthorized):
+                self.state.error_code = "unauthorized"
         except Exception as error:  # network errors and the like: report, retry next round
             log.exception("Sync failed")
             self.state.error = f"{type(error).__name__}: {error}"

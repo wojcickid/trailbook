@@ -162,3 +162,20 @@ def test_period_endpoint(client):
     assert p["kind"] == "month" and p["group"] == "run" and p["buckets"]
     assert client.get("/api/period?kind=year&anchor=2025-06-01").json()["start"] == "2025-01-01"
     assert client.get("/api/period?anchor=not-a-date").status_code == 400
+
+
+def test_inactive_application_is_reported(client, fake_strava):
+    from trailbook.strava import AppInactive
+
+    connect(client)
+
+    def inactive(*args, **kwargs):
+        raise AppInactive("inactive")
+
+    fake_strava.list_activities = inactive
+    try:
+        client.app.state.syncer.run_once()
+    finally:
+        del fake_strava.list_activities
+    sync = client.get("/api/status").json()["sync"]
+    assert sync["error_code"] == "inactive"

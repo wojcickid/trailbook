@@ -128,6 +128,7 @@ async function boot() {
     renderSetup(notice);
   } else {
     $("#setup").hidden = true;
+    $("#setup").innerHTML = ""; // the wizard has inputs with the same ids as Settings
     $("#shell").hidden = false;
     route(notice);
   }
@@ -156,7 +157,11 @@ function renderBanner(notice) {
   } else if (s.running) {
     html = esc(t("sync.running", { n: s.fetched }));
   } else if (s.error) {
-    kind = "bad"; html = esc(t("sync.error", { error: s.error }));
+    kind = "bad";
+    const apiLink = `<a href="https://www.strava.com/settings/api" target="_blank" rel="noopener">strava.com/settings/api</a>`;
+    html = s.error_code === "inactive" ? `<span class="grow">${th("sync.inactive", { link: apiLink })}</span>`
+      : s.error_code === "unauthorized" ? `<span class="grow">${esc(t("sync.unauthorized"))}</span>`
+      : esc(t("sync.error", { error: s.error }));
   }
   el.hidden = !html;
   el.className = `banner ${kind}`;
@@ -172,6 +177,52 @@ function renderBanner(notice) {
   }
 }
 
+// ---------- archive import (wizard and settings) ----------
+
+function uploadWidget() {
+  return `<div class="upload">
+    <label class="button primary" for="archiveFile">${esc(t("import.choose"))}</label>
+    <input id="archiveFile" type="file" accept=".zip,.csv,application/zip,text/csv" hidden>
+    <div class="progress" id="importBar" hidden><div></div></div>
+    <div class="msg" id="importMsg" role="status"></div>
+  </div>`;
+}
+// Sends the file as the request body (no multipart), with a progress bar; big archives take a while.
+function bindUpload(onDone) {
+  $("#archiveFile").onchange = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const bar = $("#importBar"), msg = $("#importMsg");
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `/api/import?name=${encodeURIComponent(file.name)}&tz=${encodeURIComponent(tz)}`);
+    bar.hidden = false; msg.className = "msg";
+    xhr.upload.onprogress = (ev) => {
+      if (!ev.lengthComputable) return;
+      const pct = Math.round((ev.loaded / ev.total) * 100);
+      bar.firstElementChild.style.width = `${pct}%`;
+      msg.textContent = pct < 100 ? t("import.uploading", { pct }) : t("import.reading");
+    };
+    xhr.onload = () => {
+      bar.hidden = true;
+      let body = {};
+      try { body = JSON.parse(xhr.responseText); } catch { /* not JSON: generic message below */ }
+      if (xhr.status === 200) {
+        msg.className = "msg ok";
+        msg.textContent = t("import.done", { n: body.imported });
+        setTimeout(onDone, 900);
+      } else {
+        const detail = body.detail || {};
+        msg.className = "msg bad";
+        msg.textContent = strings[`import.error.${detail.code}`] ? t(`import.error.${detail.code}`, { detail: detail.detail || "" }) : t("import.error.generic");
+      }
+      e.target.value = "";
+    };
+    xhr.onerror = () => { bar.hidden = true; msg.className = "msg bad"; msg.textContent = t("error.offline"); };
+    xhr.send(file);
+  };
+}
+
 // ---------- setup wizard ----------
 
 function renderSetup(notice) {
@@ -183,6 +234,14 @@ function renderSetup(notice) {
     <h1><img src="/static/icon.svg" alt="" width="32" height="32" style="vertical-align:-6px"> ${esc(t("setup.title"))}</h1>
     <p>${esc(t("setup.intro"))}</p>
     ${notice ? `<div class="banner ${notice.kind}">${esc(notice.text)}</div>` : ""}
+    <h2 class="option">${esc(t("setup.archive.title"))}</h2>
+    <section class="card">
+      <p>${esc(t("setup.archive.howto"))}</p>
+      ${uploadWidget()}
+      <p class="muted" style="font-size:14px;margin-bottom:0">${esc(t("setup.archive.note"))}</p>
+    </section>
+    <h2 class="option">${esc(t("setup.api.title"))}</h2>
+    <p class="muted">${esc(t("setup.api.note"))}</p>
     <section class="card">
       <h3>${esc(t("setup.step1"))}</h3>
       <p>${th("setup.howto", { link })}</p>
@@ -210,6 +269,7 @@ function renderSetup(notice) {
     </section>
     <p class="muted" style="margin-top:20px">${th("setup.demo", { link: `<a href="#" id="demo">${esc(t("setup.demo_link"))}</a>` })}</p>`;
   $("#appMsg").className = "msg ok";
+  bindUpload(() => { location.hash = "#dashboard"; boot(); });
   $("#copyDomain").onclick = async () => {
     try { await navigator.clipboard.writeText(s.callback_domain); $("#copyDomain").textContent = t("setup.howto.copied"); } catch { /* clipboard needs HTTPS; the value is visible anyway */ }
   };
@@ -385,7 +445,7 @@ async function showDetail(id) {
     <h2 style="color:var(--text);font-size:20px;margin-top:6px">${esc(a.name)}</h2>
     <div class="stats num">${tiles.map(([v, k], i) =>
       `<div${i === tiles.length - 1 && tiles.length % 2 ? ' style="grid-column:span 2"' : ""}><b>${esc(v)}</b><span>${esc(t(k))}</span></div>`).join("")}</div>
-    ${a.source === "strava" ? `<a class="strava-link" href="https://www.strava.com/activities/${a.id}" target="_blank" rel="noopener">${esc(t("act.view_on_strava"))}</a>` : ""}
+    ${a.source === "strava" || a.source === "archive" ? `<a class="strava-link" href="https://www.strava.com/activities/${a.id}" target="_blank" rel="noopener">${esc(t("act.view_on_strava"))}</a>` : ""}
   </div>`;
   $("#closeDetail").onclick = () => {
     $("#side").innerHTML = window.matchMedia("(min-width: 1280px)").matches ? `<div class="card muted">${esc(t("act.select"))}</div>` : "";
@@ -542,8 +602,14 @@ function renderSettings() {
       <section class="card">
         <h3>${esc(t("set.connection"))}</h3>
         ${s.mode === "strava" ? `<p>${esc(t("set.athlete", { name }))}<br><span class="muted">${esc(t("set.last_sync", { when: last }))}</span></p>
-          <button id="syncNow">${esc(t("set.sync_now"))}</button>` : `<p>${esc(t("set.demo_active"))}</p>`}
+          <button id="syncNow">${esc(t("set.sync_now"))}</button>` : `<p>${esc(t(s.mode === "archive" ? "set.archive_mode" : "set.demo_active"))}</p>`}
         <div style="margin-top:14px"><button class="danger" id="reset">${esc(t(s.mode === "demo" ? "set.reset_demo" : "set.reset"))}</button></div>
+      </section>
+      <section class="card">
+        <h3>${esc(t("set.import"))}</h3>
+        <p class="muted" style="font-size:14px">${esc(t("set.import_hint"))}</p>
+        ${s.last_import ? `<p class="muted" style="font-size:14px">${esc(t("set.last_import", { when: new Date(s.last_import.at * 1000).toLocaleString(lang), n: s.last_import.count }))}</p>` : ""}
+        ${uploadWidget()}
       </section>
       <section class="card">
         <h3>${esc(t("set.about"))}</h3>
@@ -561,6 +627,7 @@ function renderSettings() {
   $("#lang").onchange = async (e) => { await api("PUT", "/api/settings", { language: e.target.value }); await loadLanguage(e.target.value); renderSettings(); };
   $("#units").onchange = async (e) => { await api("PUT", "/api/settings", { units: e.target.value }); units = e.target.value; };
   $("#reset").onclick = () => resetAll(s.mode !== "demo");
+  bindUpload(async () => { status = await api("GET", "/api/status"); dashGroup = null; acts = { ...acts, groups: {} }; route(); });
   if ($("#syncNow")) $("#syncNow").onclick = async () => { await api("POST", "/api/sync"); status = await api("GET", "/api/status"); status.sync.running = true; renderBanner(); };
 }
 
