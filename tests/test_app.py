@@ -1,0 +1,130 @@
+import time
+from urllib.parse import parse_qs, urlparse
+
+from tests.conftest import CLIENT_ID, CLIENT_SECRET
+
+
+def connect(client) -> None:
+    assert (
+        client.post(
+            "/api/setup/app", json={"client_id": CLIENT_ID, "client_secret": CLIENT_SECRET}
+        ).status_code
+        == 200
+    )
+    login = client.get("/auth/strava/login")
+    state = parse_qs(urlparse(login.headers["location"]).query)["state"][0]
+    done = client.get(f"/auth/strava/callback?state={state}&code=c0de&scope=read,activity:read_all")
+    assert done.headers["location"] == "/?connected=1"
+
+
+def test_fresh_instance_starts_in_setup(client):
+    s = client.get("/api/status").json()
+    assert s["mode"] == "setup" and s["setup"]["has_app"] is False
+    assert s["setup"]["redirect_uri"] == "http://testserver/auth/strava/callback"
+    assert s["setup"]["callback_domain"] == "testserver"
+
+
+def test_secret_is_validated_and_never_returned(client):
+    assert client.post("/api/setup/app", json={"client_id": "abc", "client_secret": "x"}).status_code == 422
+    client.post("/api/setup/app", json={"client_id": CLIENT_ID, "client_secret": CLIENT_SECRET})
+    body = client.get("/api/status").text
+    assert CLIENT_SECRET not in body and CLIENT_ID in body
+
+
+def test_oauth_flow_and_sync(client, fake_strava, make_app):
+    connect(client)
+    app = client.app
+    assert ("exchange", "c0de") in fake_strava.calls
+    status = client.get("/api/status").json()
+    assert status["mode"] == "strava" and status["athlete"]["firstname"] == "Ada"
+
+    app.state.syncer.run_once()
+    assert client.get("/api/status").json()["activities"] == 7
+    pages = [c for c in fake_strava.calls if c[0] == "list"]
+    assert [c[3] for c in pages] == [1, 2, 3, 4]  # 3 + 3 + 1 + empty page
+
+    # incremental: only newer activities are requested the second time
+    fake_strava.calls.clear()
+    app.state.syncer.run_once()
+    after = [c[2] for c in fake_strava.calls if c[0] == "list"][0]
+    assert after > 0
+
+
+def test_callback_rejects_wrong_state_and_missing_scope(client):
+    client.post("/api/setup/app", json={"client_id": CLIENT_ID, "client_secret": CLIENT_SECRET})
+    client.get("/auth/strava/login")
+    assert (
+        client.get("/auth/strava/callback?state=forged&code=x&scope=read,activity:read_all").headers[
+            "location"
+        ]
+        == "/?error=state"
+    )
+    login = client.get("/auth/strava/login")
+    state = parse_qs(urlparse(login.headers["location"]).query)["state"][0]
+    assert (
+        client.get(f"/auth/strava/callback?state={state}&code=x&scope=read").headers["location"]
+        == "/?error=scope"
+    )
+    assert client.get("/auth/strava/callback?error=access_denied").headers["location"] == "/?error=denied"
+
+
+def test_expired_token_is_refreshed(client, fake_strava):
+    connect(client)
+    db = client.app.state.db
+    token = db.get("strava_token")
+    db.set("strava_token", {**token, "expires_at": time.time() - 10})
+    client.app.state.syncer.run_once()
+    assert ("refresh", "ref") in fake_strava.calls
+    assert db.get("strava_token")["access_token"] == "acc2"
+
+
+def test_rate_limit_pauses_and_resumes(client, fake_strava):
+    connect(client)
+    fake_strava.rate_limit_once = True
+    client.app.state.syncer.run_once()
+    assert client.get("/api/status").json()["activities"] == 7
+
+
+def test_reset_deauthorizes_and_deletes_everything(client, fake_strava):
+    connect(client)
+    client.app.state.syncer.run_once()
+    assert client.post("/api/reset").json() == {"ok": True}
+    assert ("deauthorize", "acc") in fake_strava.calls
+    s = client.get("/api/status").json()
+    assert s["mode"] == "setup" and s["activities"] == 0 and s["setup"]["has_app"] is False
+
+
+def test_demo_mode(client):
+    assert client.post("/api/setup/demo").json() == {"ok": True}
+    s = client.get("/api/status").json()
+    assert s["mode"] == "demo" and s["activities"] > 300
+    dash = client.get("/api/dashboard").json()
+    assert dash["recent"] and dash["year"]["current"]["count"] > 0 and len(dash["weekly"]) == 12
+    client.post("/api/reset")
+    assert client.get("/api/status").json()["mode"] == "setup"
+
+
+def test_demo_from_environment(make_app):
+    from fastapi.testclient import TestClient
+
+    assert TestClient(make_app(demo=True)).get("/api/status").json()["mode"] == "demo"
+
+
+def test_settings_validation(client):
+    assert client.put("/api/settings", json={"language": "pl", "units": "imperial"}).status_code == 200
+    assert client.get("/api/status").json()["settings"] == {"language": "pl", "units": "imperial"}
+    assert client.put("/api/settings", json={"language": "xx"}).status_code == 400
+
+
+def test_activities_sorting_and_paging(client):
+    client.post("/api/setup/demo")
+    page = client.get("/api/activities?limit=5&sort=distance&order=desc").json()
+    distances = [a["distance"] for a in page["items"]]
+    assert len(distances) == 5 and distances == sorted(distances, reverse=True)
+    assert page["total"] > 300
+
+
+def test_frontend_and_health(client):
+    assert client.get("/healthz").json() == {"status": "ok"}
+    assert "Trailbook" in client.get("/").text
+    assert client.get("/static/i18n/pl.json").status_code == 200
