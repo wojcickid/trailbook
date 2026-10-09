@@ -40,7 +40,6 @@
   "dash.year": "This year",
   "dash.all_time": "All time",
   "dash.since": "since {date}",
-  "dash.vs_last_year": "{sign}{pct}% vs last year",
   "dash.weekly": "Weekly distance",
   "dash.streak": "Streak: {n} weeks in a row",
   "dash.recent": "Recent activities",
@@ -100,10 +99,6 @@
   "period.back": "Dashboard",
   "period.prev": "Previous",
   "period.next": "Next",
-  "period.vs_week": "vs previous week",
-  "period.vs_month": "vs previous month",
-  "period.vs_year": "vs previous year",
-  "period.vs_last_year": "vs same period last year",
   "period.count": "Activities",
   "period.longest": "Longest",
   "period.highest": "Most climbing",
@@ -132,5 +127,9 @@
   "set.import": "Import a Strava archive",
   "set.import_hint": "strava.com → Settings → My Account → “Download or Delete Your Account” → “Request Your Archive”. Upload the ZIP or activities.csv.",
   "set.last_import": "Last import: {when}, {n} activities",
-  "set.archive_mode": "Activities come from an imported Strava archive."
+  "set.archive_mode": "Activities come from an imported Strava archive.",
+  "cmp.vs": "vs",
+  "cmp.full_week": "full week",
+  "cmp.full_month": "full month",
+  "cmp.full_year": "full year"
 }

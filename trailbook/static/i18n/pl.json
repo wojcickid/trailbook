@@ -40,7 +40,6 @@
   "dash.year": "Ten rok",
   "dash.all_time": "Od początku",
   "dash.since": "od {date}",
-  "dash.vs_last_year": "{sign}{pct}% r/r",
   "dash.weekly": "Dystans w tygodniach",
   "dash.streak": "Seria: {n} tyg. z rzędu",
   "dash.recent": "Ostatnie aktywności",
@@ -100,10 +99,6 @@
   "period.back": "Pulpit",
   "period.prev": "Poprzedni",
   "period.next": "Następny",
-  "period.vs_week": "wzgl. poprzedniego tygodnia",
-  "period.vs_month": "wzgl. poprzedniego miesiąca",
-  "period.vs_year": "wzgl. poprzedniego roku",
-  "period.vs_last_year": "wzgl. tego okresu rok wcześniej",
   "period.count": "Liczba",
   "period.longest": "Najdłuższa",
   "period.highest": "Najwięcej w górę",
@@ -132,5 +127,9 @@
   "set.import": "Import archiwum Stravy",
   "set.import_hint": "strava.com → Ustawienia → Moje konto → „Pobierz swoje konto” → „Poproś o archiwum”. Wgraj ZIP albo activities.csv.",
   "set.last_import": "Ostatni import: {when}, aktywności: {n}",
-  "set.archive_mode": "Aktywności pochodzą z wgranego archiwum Stravy."
+  "set.archive_mode": "Aktywności pochodzą z wgranego archiwum Stravy.",
+  "cmp.vs": "wzgl.",
+  "cmp.full_week": "cały tydzień",
+  "cmp.full_month": "cały miesiąc",
+  "cmp.full_year": "cały rok"
 }

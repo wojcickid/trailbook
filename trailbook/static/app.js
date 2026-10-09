@@ -294,10 +294,31 @@ function renderSetup(notice) {
 
 // ---------- dashboard ----------
 
-function change(current, previous) {
-  if (!previous) return "";
+// What a percentage is compared with: "YTD vs 2025" for a running period, "vs 2024 (full year)" for a
+// finished one. ``since`` is the first day of the period compared with.
+const TO_DATE = { week: "WTD", month: "MTD", year: "YTD" };
+function periodName(kind, iso) {
+  const d = new Date(iso);
+  if (kind === "year") return String(d.getFullYear());
+  if (kind === "month") return d.toLocaleDateString(lang, { month: "short", year: "numeric" });
+  const e = new Date(d); e.setDate(e.getDate() + 6);
+  // with the year: a week a year earlier has the same days and would look identical
+  return `${d.toLocaleDateString(lang, { day: "numeric", month: "numeric" })}–${e.toLocaleDateString(lang, { day: "numeric", month: "numeric", year: "numeric" })}`;
+}
+function cmpLabel(kind, since, running) {
+  return running ? `${TO_DATE[kind]} ${t("cmp.vs")} ${periodName(kind, since)}`
+    : `${t("cmp.vs")} ${periodName(kind, since)} (${t(`cmp.full_${kind}`)})`;
+}
+function pctSpan(current, previous) {
   const pct = Math.round(((current - previous) / previous) * 100);
-  return `<span class="${pct >= 0 ? "up" : "down"}">${esc(t("dash.vs_last_year", { sign: pct >= 0 ? "+" : "−", pct: Math.abs(pct) }))}</span>`;
+  return `<span class="${pct >= 0 ? "up" : "down"}">${pct >= 0 ? "+" : "−"}${Math.abs(pct)}%</span>`;
+}
+// dashboard tiles: always "to date", compared with the same stretch one year earlier
+function change(current, previous, kind, start) {
+  if (!previous) return "";
+  const lastYear = new Date(start); lastYear.setFullYear(lastYear.getFullYear() - 1);
+  // the label names the year (WTD/MTD/YTD vs 2025); the tile title already says which week or month
+  return `${pctSpan(current, previous)} ${esc(`${TO_DATE[kind]} ${t("cmp.vs")} ${lastYear.getFullYear()}`)}`;
 }
 // distance groups lead with distance, "other" and "all" with time
 function kpi(label, period, d, kind) {
@@ -308,7 +329,7 @@ function kpi(label, period, d, kind) {
   return `<button class="card kpi" data-period="${kind}"><div class="lbl">${esc(label)} <span aria-hidden="true">›</span></div>
     <div class="val num">${byTime ? hours(c.moving_time) : distanceOf(c.distance, d.group, 0)}</div>
     <div class="sub num">${parts.join(" · ")}</div>
-    <div class="sub">${byTime ? change(c.moving_time, p.moving_time) : change(c.distance, p.distance)}</div></button>`;
+    <div class="sub">${byTime ? change(c.moving_time, p.moving_time, kind, period.start) : change(c.distance, p.distance, kind, period.start)}</div></button>`;
 }
 function weeklyChart(weeks, d) {
   const byTime = d.measure === "time";
@@ -517,8 +538,7 @@ function bucketChart(p, width) {
 }
 function vsLine(label, current, previous) {
   if (!previous) return "";
-  const pct = Math.round(((current - previous) / previous) * 100);
-  return `<div class="sub"><span class="${pct >= 0 ? "up" : "down"}">${pct >= 0 ? "+" : "−"}${Math.abs(pct)}%</span> ${esc(label)}</div>`;
+  return `<div class="sub">${pctSpan(current, previous)} ${esc(label)}</div>`;
 }
 
 async function renderPeriod() {
@@ -550,8 +570,8 @@ async function renderPeriod() {
     <div class="grid">
       <section class="card">
         <div class="pstats num">${values.map(([v, k]) => `<div><b>${v}</b><span>${esc(t(k))}</span></div>`).join("")}</div>
-        ${p.previous ? vsLine(t(`period.vs_${p.kind}`), main(c), main(p.previous)) : ""}
-        ${p.previous_year && p.kind !== "year" ? vsLine(t("period.vs_last_year"), main(c), main(p.previous_year)) : ""}
+        ${p.previous ? vsLine(cmpLabel(p.kind, p.previous_start, p.running), main(c), main(p.previous)) : ""}
+        ${p.previous_year && p.kind !== "year" ? vsLine(cmpLabel(p.kind, p.previous_year_start, p.running), main(c), main(p.previous_year)) : ""}
       </section>
       <section class="card" id="pchart"></section>
       ${p.items.length ? `<div class="hls">
