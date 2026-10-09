@@ -6,6 +6,13 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-10-09
+
+### Fixed
+- On phones a period summary could be wider than the screen (a long activity name in the highlights
+  stretched the layout, the browser zoomed out and the chart grew with every swipe). Long names are now
+  cut with “…” and the chart is never wider than the screen.
+
 ## [0.3.2] - 2026-10-09
 
 ### Changed
@@ -68,7 +75,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - Demo mode with generated, made-up activities.
 - Docker image and Compose file.
 
-[Unreleased]: https://github.com/wojcickid/trailbook/compare/v0.3.2...HEAD
+[Unreleased]: https://github.com/wojcickid/trailbook/compare/v0.3.3...HEAD
+[0.3.3]: https://github.com/wojcickid/trailbook/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/wojcickid/trailbook/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/wojcickid/trailbook/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/wojcickid/trailbook/compare/v0.2.0...v0.3.0
