@@ -12,7 +12,7 @@ let units = "metric";
 
 async function loadLanguage(code) {
   lang = code;
-  strings = await (await fetch(`/static/i18n/${code}.json`)).json();
+  strings = await (await fetch(`/static/i18n/${code}.json?v=${document.documentElement.dataset.version}`)).json();
   document.documentElement.lang = code;
   document.querySelectorAll("[data-i18n]").forEach((el) => (el.textContent = t(el.dataset.i18n)));
 }
@@ -135,7 +135,8 @@ async function boot() {
 }
 
 function route(notice) {
-  const view = (location.hash || "#dashboard").slice(1);
+  const [view, ...rest] = (location.hash || "#dashboard").slice(1).split("/");
+  if (view === "period") readPeriodHash(rest);
   document.querySelectorAll(".nav a").forEach((a) => a.classList.toggle("on", a.dataset.view === (view === "period" ? "dashboard" : view)));
   renderBanner(notice);
   ({ dashboard: renderDashboard, activities: renderActivities, settings: renderSettings, period: renderPeriod }[view] || renderDashboard)();
@@ -379,7 +380,7 @@ async function renderDashboard() {
   view.querySelectorAll(".list li").forEach((li) => (li.onclick = () => { location.hash = "#activities"; pendingDetail = +li.dataset.id; }));
   view.querySelectorAll("[data-period]").forEach((b) => (b.onclick = () => {
     per = { kind: b.dataset.period, anchor: null, group: d.group };
-    location.hash = "#period";
+    location.hash = periodHash();
   }));
   revealChip();
   view.querySelectorAll("[data-group]").forEach((b) => (b.onclick = async () => {
@@ -477,7 +478,18 @@ async function showDetail(id) {
 // ---------- period summary: opened from the dashboard tiles ----------
 
 let per = { kind: "week", anchor: null, group: null };
-let periodNav = null; // { prev, next, go } of the period on screen, used by the swipe gesture
+let periodNav = null;
+
+// The summary on screen is kept in the address (#period/year/run/2025-01-01), so a refresh or the
+// back button shows the same period instead of falling back to "this week".
+const periodHash = () => `#period/${per.kind}/${per.group || ""}${per.anchor ? `/${per.anchor}` : ""}`;
+function readPeriodHash([kind, group, anchor]) {
+  per = {
+    kind: ["week", "month", "year", "all"].includes(kind) ? kind : "week",
+    group: group || null,
+    anchor: /^\d{4}-\d{2}-\d{2}$/.test(anchor || "") ? anchor : null,
+  };
+} // { prev, next, go } of the period on screen, used by the swipe gesture
 
 // Horizontal swipe on the period summary works like the ‹ › arrows: right = earlier, left = later.
 // Ignored on the scrolling chip row, in the open detail sheet and from the screen edge (system back).
@@ -485,7 +497,7 @@ let touch = null;
 document.addEventListener("touchstart", (e) => {
   const t0 = e.touches[0];
   touch = null;
-  if (!periodNav || location.hash !== "#period" || e.touches.length > 1) return;
+  if (!periodNav || !location.hash.startsWith("#period") || e.touches.length > 1) return;
   if (e.target.closest(".chips, .detail, .nav") || t0.clientX < 24 || t0.clientX > innerWidth - 24) return;
   touch = { x: t0.clientX, y: t0.clientY, at: Date.now() };
 }, { passive: true });
@@ -546,6 +558,7 @@ async function renderPeriod() {
   const q = new URLSearchParams({ kind: per.kind, ...(per.group ? { group: per.group } : {}), ...(per.anchor ? { anchor: per.anchor } : {}) });
   const p = await api("GET", `/api/period?${q}`);
   per.group = p.group;
+  history.replaceState(null, "", periodHash()); // no hashchange event: just keep the address in step
   detailPool = p.items;
   const c = p.current, byTime = p.measure === "time";
   const main = (x) => (byTime ? x.moving_time : x.distance);
