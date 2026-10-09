@@ -6,6 +6,15 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-10-09
+
+### Fixed
+- Phones kept old copies of `app.js` and `style.css` after an update, so fixes did not show up. Static
+  files are now revalidated on every load and their URLs carry the version, so a new release is picked up
+  immediately.
+- Refreshing a period summary jumped back to “this week”. The period, sport group and date are now kept
+  in the address (e.g. `#period/year/run/2025-01-01`), so refresh, links and the back button work.
+
 ## [0.3.3] - 2026-10-09
 
 ### Fixed
@@ -75,7 +84,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - Demo mode with generated, made-up activities.
 - Docker image and Compose file.
 
-[Unreleased]: https://github.com/wojcickid/trailbook/compare/v0.3.3...HEAD
+[Unreleased]: https://github.com/wojcickid/trailbook/compare/v0.3.4...HEAD
+[0.3.4]: https://github.com/wojcickid/trailbook/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/wojcickid/trailbook/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/wojcickid/trailbook/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/wojcickid/trailbook/compare/v0.3.0...v0.3.1
