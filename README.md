@@ -2,8 +2,9 @@
 
 **English** · [Polski](README.pl.md)
 
-Self-hosted running statistics from your own Strava account. Trailbook runs on your server, downloads your
-activities through the Strava API and keeps them in a local database. No accounts, no cloud, no tracking.
+Self-hosted running statistics from your own Strava account. Trailbook runs on your server, reads your
+activities from the free Strava archive or through the Strava API, and keeps them in a local database.
+No accounts, no cloud, no tracking.
 
 <p>
   <img src="docs/screenshots/dashboard-desktop.png" alt="Dashboard on a desktop" width="68%">
@@ -19,7 +20,8 @@ activities through the Strava API and keeps them in a local database. No account
 - **Activities**: a list on phones; a sortable table with a detail panel on wide screens.
 - **Two layouts**: one column with bottom tabs on phones, a sidebar and a grid on desktops.
 - **English and Polish**, metric and imperial units, light and dark theme.
-- **Setup wizard**: paste the details of your own Strava API application and connect – no config files.
+- **Two ways in**: import the free Strava archive (ZIP), or connect through the Strava API for automatic
+  updates (requires a Strava subscription, see below). A setup wizard guides you – no config files.
 - **Demo mode**: try everything with generated data, without a Strava account.
 
 Planned: heatmap of routes, activity calendar, personal records, parkrun timeline, race preparation,
@@ -35,12 +37,27 @@ cd trailbook
 docker compose up -d
 ```
 
-Open <http://localhost:8090> and follow the wizard. To use another port, copy `.env.example` to `.env`
+Open <http://localhost:8090> and choose how to load your activities. To use another port, copy `.env.example` to `.env`
 and set `TRAILBOOK_PORT`.
 
-## Connecting Strava
+## Loading your activities
 
-Every Trailbook instance uses its **own** Strava API application. It is free and takes about two minutes:
+### Option 1: Strava archive (free)
+
+1. On strava.com open **Settings → My Account → Download or Delete Your Account → Request Your Archive**.
+2. Strava e-mails you a link to a ZIP file, usually within a few hours.
+3. In Trailbook, upload the whole ZIP (or only `activities.csv` from it) in the setup wizard or in Settings.
+
+Import a newer archive whenever you like – activities are updated, not duplicated. Dates in the archive
+are in UTC; Trailbook converts them to the time zone of your browser.
+
+### Option 2: Strava API (requires a Strava subscription)
+
+Since July 2026 Strava only shares data with API applications whose **owner has a paid Strava
+subscription**; otherwise the application is marked “Inactive” and Trailbook shows a message about it.
+With a subscription, new activities are downloaded automatically every hour.
+
+Every Trailbook instance uses its **own** Strava API application. Creating it takes about two minutes:
 
 1. Go to <https://www.strava.com/settings/api> and create an application.
    - **Application Name**: anything without the word “Strava”, e.g. “My Trailbook”.

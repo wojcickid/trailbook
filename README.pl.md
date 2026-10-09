@@ -3,7 +3,8 @@
 [English](README.md) · **Polski**
 
 Samodzielnie hostowane statystyki biegowe z własnego konta Strava. Trailbook działa na Twoim serwerze,
-pobiera aktywności przez Strava API i trzyma je w lokalnej bazie. Bez kont, bez chmury, bez śledzenia.
+wczytuje aktywności z darmowego archiwum Stravy albo przez Strava API i trzyma je w lokalnej bazie.
+Bez kont, bez chmury, bez śledzenia.
 
 <p>
   <img src="docs/screenshots/dashboard-desktop.png" alt="Pulpit na komputerze" width="68%">
@@ -19,7 +20,8 @@ pobiera aktywności przez Strava API i trzyma je w lokalnej bazie. Bez kont, bez
 - **Aktywności**: lista na telefonie; na szerokim ekranie tabela z sortowaniem i panelem szczegółów.
 - **Dwa układy**: na telefonie jedna kolumna i zakładki na dole, na komputerze menu z boku i siatka.
 - **Polski i angielski**, jednostki metryczne i imperialne, jasny i ciemny motyw.
-- **Kreator**: wklejasz dane własnej aplikacji API Strava i łączysz konto – bez plików konfiguracyjnych.
+- **Dwie drogi**: import darmowego archiwum Stravy (ZIP) albo połączenie przez Strava API z automatycznym
+  pobieraniem (wymaga subskrypcji Strava, zob. niżej). Prowadzi kreator – bez plików konfiguracyjnych.
 - **Tryb demo**: wszystko do wypróbowania na wygenerowanych danych, bez konta w Stravie.
 
 W planach: mapa cieplna tras, kalendarz aktywności, rekordy, oś czasu parkrun, przygotowanie do startu,
@@ -35,13 +37,27 @@ cd trailbook
 docker compose up -d
 ```
 
-Otwórz <http://localhost:8090> i przejdź przez kreator. Inny port: skopiuj `.env.example` do `.env`
+Otwórz <http://localhost:8090> i wybierz, jak wczytać aktywności. Inny port: skopiuj `.env.example` do `.env`
 i ustaw `TRAILBOOK_PORT`.
 
-## Połączenie ze Stravą
+## Wczytanie aktywności
 
-Każda instancja Trailbook używa **własnej** aplikacji API w Stravie. Jest darmowa, założenie trwa około
-dwóch minut:
+### Opcja 1: archiwum Stravy (za darmo)
+
+1. Na strava.com otwórz **Ustawienia → Moje konto → Pobierz swoje konto** i kliknij **Poproś o archiwum**.
+2. Strava wyśle e-mailem link do pliku ZIP, zwykle w ciągu kilku godzin.
+3. W Trailbook wgraj cały ZIP (albo sam `activities.csv` z niego) w kreatorze albo w Ustawieniach.
+
+Nowsze archiwum możesz wgrać w każdej chwili – aktywności się zaktualizują, nie zdublują. Daty
+w archiwum są w UTC; Trailbook przelicza je na strefę czasową Twojej przeglądarki.
+
+### Opcja 2: Strava API (wymaga subskrypcji Strava)
+
+Od lipca 2026 Strava udostępnia dane tylko aplikacjom API, których **właściciel ma płatną subskrypcję
+Strava**; bez niej aplikacja dostaje status „Inactive”, a Trailbook pokazuje o tym komunikat. Z subskrypcją
+nowe aktywności pobierają się same co godzinę.
+
+Każda instancja Trailbook używa **własnej** aplikacji API w Stravie. Założenie trwa około dwóch minut:
 
 1. Wejdź na <https://www.strava.com/settings/api> i utwórz aplikację.
    - **Application Name**: dowolna nazwa bez słowa „Strava”, np. „Mój Trailbook”.
