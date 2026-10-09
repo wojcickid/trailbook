@@ -6,6 +6,25 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-10-09
+
+### Added
+- Sport groups: running, walking (walks and hikes), cycling, swimming, other and all. Group chips on the
+  dashboard and as a filter in activities. The dashboard offers only groups with activities in the last
+  12 months (so no group shows just zeros); the activity filter keeps every group in the history.
+- Each group uses its own measure: distance and pace for running and walking, speed for cycling,
+  metres and pace per 100 m for swimming, time for other activities and for all of them together.
+- Default dashboard group: the one with the most activities, or chosen in Settings.
+- Period summaries: the week, month, year and all-time tiles on the dashboard open a summary of that
+  period with ‹ › to browse earlier periods: totals, comparison with the previous period and the same
+  period a year earlier, a chart by day, month or year, the longest, highest and fastest activity, and
+  the list of activities with details. Only groups with activities in the period are offered. On touch
+  screens a horizontal swipe works like the arrows (right: earlier, left: later).
+- Demo data includes walks, hikes, swims and strength training.
+
+### Changed
+- Activity details show only values that apply (no distance or pace for a strength workout).
+
 ## [0.1.0] - 2026-10-09
 
 ### Added
@@ -17,3 +36,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - Settings: language (English, Polish), units (metric, imperial), disconnect and delete all data.
 - Demo mode with generated, made-up activities.
 - Docker image and Compose file.
+
+[Unreleased]: https://github.com/wojcickid/trailbook/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/wojcickid/trailbook/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/wojcickid/trailbook/releases/tag/v0.1.0
