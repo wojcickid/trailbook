@@ -84,4 +84,32 @@ def generate(end: date | None = None, days: int = 900, seed: int = 42) -> list[d
         elif weekday == 2 and rnd.random() < 0.3:
             when = datetime.combine(day, datetime.min.time()).replace(hour=19)
             out.append(_activity(len(out), when, "Bike commute", "Ride", rnd.uniform(15, 30), 140, 90, 120))
+        elif weekday == 0 and rnd.random() < 0.5:
+            when = datetime.combine(day, datetime.min.time()).replace(hour=20)
+            swim_pace = rnd.uniform(1250, 1450)  # seconds per km: about 2:05–2:25 per 100 m
+            km = rnd.choice([1.5, 2.0, 2.5])
+            out.append(_activity(len(out), when, "Pool swim", "Swim", km, swim_pace, 0, 128))
+        elif weekday == 4 and rnd.random() < 0.4:
+            when = datetime.combine(day, datetime.min.time()).replace(hour=18)
+            out.append(
+                _activity(len(out), when, "Strength training", "WeightTraining", 0, 0, 0, 115)
+                | {"moving_time": rnd.choice([2400, 2700, 3600]), "elapsed_time": 3600}
+            )
+        # walks happen on top of training, now and then a hike at the weekend
+        if rnd.random() < 0.35:
+            hike = weekday in (5, 6) and rnd.random() < 0.3
+            km = rnd.uniform(8, 18) if hike else rnd.uniform(2, 6)
+            when = datetime.combine(day, datetime.min.time()).replace(hour=11 if hike else 16, minute=30)
+            out.append(
+                _activity(
+                    len(out),
+                    when,
+                    "Mountain hike" if hike else "Afternoon walk",
+                    "Hike" if hike else "Walk",
+                    km,
+                    720 if hike else 680,
+                    km * (60 if hike else 4),
+                    112 if hike else 98,
+                )
+            )
     return out

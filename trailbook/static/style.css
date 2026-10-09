@@ -40,6 +40,8 @@ h2 { font-size: 15px; font-weight: 600; color: var(--muted); }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; }
 .grid { display: grid; gap: 12px; }
 .kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+button.card { font: inherit; color: inherit; text-align: left; width: 100%; cursor: pointer; font-weight: normal; }
+button.card:hover { border-color: var(--accent); }
 .kpi .lbl { font-size: 13px; color: var(--muted); }
 .kpi .val { font-size: 24px; font-weight: 700; }
 .kpi .sub { font-size: 13px; color: var(--muted); }
@@ -60,6 +62,35 @@ button:disabled { opacity: .5; cursor: default; }
 .button.strava { background: var(--strava); border-color: var(--strava); color: #fff; }
 input, select { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; width: 100%; }
 label { display: block; font-size: 14px; color: var(--muted); margin: 12px 0 4px; }
+
+/* period summary */
+.back { display: inline-block; margin-bottom: 8px; text-decoration: none; font-weight: 600; }
+.period-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.period-head h1 { flex: 1; margin: 0; text-align: center; font-size: 20px; }
+.arrow { width: 44px; height: 40px; padding: 0; font-size: 20px; flex: none; }
+.pstats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 8px; }
+.pstats b { display: block; font-size: 22px; }
+.pstats span { font-size: 13px; color: var(--muted); }
+.sub .up { color: var(--accent); } .sub .down { color: var(--warn); }
+.hls { display: grid; gap: 12px; }
+.hl .lbl { font-size: 13px; color: var(--muted); }
+.hl .val { font-size: 20px; font-weight: 700; }
+.hl .sub { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* short slide when moving to an earlier / later period */
+@keyframes from-right { from { transform: translateX(32px); opacity: .3; } }
+@keyframes from-left { from { transform: translateX(-32px); opacity: .3; } }
+.in-right { animation: from-right .2s ease-out; }
+.in-left { animation: from-left .2s ease-out; }
+@media (prefers-reduced-motion: reduce) { .in-right, .in-left { animation: none; } }
+#view { touch-action: pan-y pinch-zoom; }
+.chips { touch-action: pan-x pan-y; }
+
+/* sport group chips */
+.chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; margin-bottom: 4px; scrollbar-width: none; }
+.chip { flex: none; border-radius: 999px; padding: 7px 14px; font-weight: 600; font-size: 14px; }
+.chip.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+h1 + .chips { margin-bottom: 14px; }
 
 /* weekly bars */
 svg.bars { width: 100%; height: auto; display: block; }
@@ -108,10 +139,13 @@ table.acts { display: none; }
   .nav a { flex: none; flex-direction: row; gap: 12px; font-size: 15px; padding: 10px 12px; }
   .content { margin-left: 220px; padding: 28px 32px; }
   .kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .pstats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .hls { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .period-head h1 { flex: none; min-width: 300px; text-align: left; }
   .dash { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; }
   .list li { padding: 10px 2px; }
   .acts-wrap { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
-  .acts-wrap .list { display: none; }
+  .acts-wrap.with-table .list { display: none; }
   table.acts { display: table; width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
   table.acts th { text-align: left; font-size: 13px; color: var(--muted); font-weight: 600; padding: 8px; border-bottom: 1px solid var(--line); cursor: pointer; user-select: none; white-space: nowrap; }
   table.acts th.r, table.acts td.r { text-align: right; }

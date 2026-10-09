@@ -2,7 +2,7 @@ import json
 from datetime import date
 from pathlib import Path
 
-from trailbook import demo, stats
+from trailbook import demo, sports, stats
 from trailbook.db import Database
 
 I18N = Path(__file__).parent.parent / "trailbook" / "static" / "i18n"
@@ -39,7 +39,7 @@ def test_period_totals_and_year_comparison(tmp_path):
             {**run(4, "2026-03-03", 30), "sport_type": "Ride"},
         ]
     )
-    d = stats.dashboard(db, today=date(2026, 3, 4))
+    d = stats.dashboard(db, "run", today=date(2026, 3, 4))
     assert d["week"]["current"]["count"] == 2 and d["week"]["current"]["distance"] == 15000
     assert d["month"]["previous_year"]["distance"] == 8000  # rides are not counted
     assert d["streak_weeks"] == 1
@@ -50,3 +50,112 @@ def test_translations_have_the_same_keys():
     en = json.loads((I18N / "en.json").read_text())
     pl = json.loads((I18N / "pl.json").read_text())
     assert en.keys() == pl.keys()
+
+
+def test_sport_groups():
+    assert sports.group_of("TrailRun") == "run" and sports.group_of("Hike") == "walk"
+    assert sports.group_of("GravelRide") == "ride" and sports.group_of("Yoga") == "other"
+    where, params = sports.sql_filter("other")
+    assert where.startswith("sport_type NOT IN") and "Run" in params and "Swim" in params
+
+
+def test_default_group_follows_activities(tmp_path):
+    db = Database(tmp_path / "t.db")
+    rides = [
+        {
+            "id": i,
+            "name": "r",
+            "sport_type": "Ride",
+            "start_date": "2026-03-02T07:00:00Z",
+            "start_date_local": "2026-03-02T09:00:00",
+            "distance": 30000,
+            "moving_time": 3600,
+            "elapsed_time": 3700,
+            "elevation_gain": 100,
+            "source": "demo",
+        }
+        for i in range(3)
+    ]
+    db.upsert_activities([*rides, {**rides[0], "id": 99, "sport_type": "Run"}])
+    assert stats.default_group(db) == "ride"
+    assert stats.dashboard(db, today=date(2026, 3, 4))["week"]["current"]["distance"] == 90000
+    db.set("default_group", "swim")  # no swims: falls back to the most frequent group
+    assert stats.default_group(db) == "ride"
+
+
+def test_dashboard_offers_only_groups_active_in_the_last_year(tmp_path):
+    db = Database(tmp_path / "t.db")
+
+    def act(i, sport, day):
+        return {
+            "id": i,
+            "name": "a",
+            "sport_type": sport,
+            "start_date": f"{day}T07:00:00Z",
+            "start_date_local": f"{day}T09:00:00",
+            "distance": 1000,
+            "moving_time": 600,
+            "elapsed_time": 600,
+            "elevation_gain": 0,
+            "source": "demo",
+        }
+
+    db.upsert_activities(
+        [act(1, "Run", "2026-03-01"), act(2, "Swim", "2024-06-01"), act(3, "Ride", "2025-03-05")]
+    )
+    d = stats.dashboard(db, today=date(2026, 3, 4))
+    assert set(d["groups"]) == {"run", "ride"}  # the swim from 2024 is older than a year
+    assert set(stats.activities(db)["groups"]) == {"run", "ride", "swim"}  # history keeps every group
+    db.set("default_group", "swim")
+    assert stats.dashboard(db, today=date(2026, 3, 4))["group"] == "run"
+    # nothing in the last year at all: the dashboard still shows the history
+    assert set(stats.dashboard(db, today=date(2030, 1, 1))["groups"]) == {"run", "ride", "swim"}
+
+
+def test_period_summary_bounds_navigation_and_highlights(tmp_path):
+    db = Database(tmp_path / "t.db")
+    db.upsert_activities(demo.generate(end=date(2026, 10, 9)))
+    today = date(2026, 10, 9)
+
+    week = stats.period(db, "run", "week", today=today)
+    assert (week["start"], week["end"]) == ("2026-10-05", "2026-10-11")
+    assert len(week["buckets"]) == 7 and week["next_anchor"] is None and week["prev_anchor"] == "2026-09-28"
+
+    march = stats.period(db, "run", "month", date(2026, 3, 15), today=today)
+    assert (march["start"], march["end"], len(march["buckets"])) == ("2026-03-01", "2026-03-31", 31)
+    assert march["next_anchor"] == "2026-04-01"
+    assert march["current"]["count"] == len(march["items"]) == sum(b["count"] for b in march["buckets"])
+    longest = max(march["items"], key=lambda a: a["distance"])
+    assert march["highlights"]["longest"] == longest["id"]
+
+    year = stats.period(db, "run", "year", today=today)
+    assert len(year["buckets"]) == 12 and year["previous"]["count"] > 0
+    everything = stats.period(db, "all", "all", today=today)
+    assert everything["previous"] is None and everything["measure"] == "time"
+    assert everything["current"]["count"] == sum(stats.group_counts(db).values())
+
+
+def test_period_offers_only_groups_with_activities_in_it(tmp_path):
+    db = Database(tmp_path / "t.db")
+
+    def act(i, sport, day):
+        return {
+            "id": i,
+            "name": "a",
+            "sport_type": sport,
+            "start_date": f"{day}T07:00:00Z",
+            "start_date_local": f"{day}T09:00:00",
+            "distance": 1000,
+            "moving_time": 600,
+            "elapsed_time": 600,
+            "elevation_gain": 0,
+            "source": "demo",
+        }
+
+    db.upsert_activities(
+        [act(1, "Run", "2026-03-02"), act(2, "Swim", "2026-04-02"), act(3, "Ride", "2026-02-27")]
+    )
+    march = stats.period(db, "run", "month", date(2026, 3, 10), today=date(2026, 5, 1))
+    assert march["groups"] == {"run": 1}
+    empty = stats.period(db, "swim", "month", date(2026, 3, 10), today=date(2026, 5, 1))
+    assert empty["groups"] == {"run": 1, "swim": 0}  # the viewed group stays, even with nothing in it

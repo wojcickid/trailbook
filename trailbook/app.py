@@ -4,6 +4,7 @@ import logging
 import secrets
 import time
 from contextlib import asynccontextmanager
+from datetime import date
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -13,7 +14,7 @@ from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__, demo, stats
+from . import __version__, demo, sports, stats
 from .config import Config
 from .db import Database
 from .strava import StravaClient, StravaError
@@ -61,7 +62,11 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
         return {
             "version": __version__,
             "mode": db.get("mode", "setup"),  # setup | demo | strava
-            "settings": {"language": db.get("language"), "units": db.get("units", "metric")},
+            "settings": {
+                "language": db.get("language"),
+                "units": db.get("units", "metric"),
+                "default_group": db.get("default_group", "auto"),
+            },
             "setup": {
                 "has_app": app_cfg is not None,
                 "client_id": app_cfg["client_id"] if app_cfg else None,
@@ -76,6 +81,7 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
     class SettingsIn(BaseModel):
         language: str | None = None
         units: str | None = None
+        default_group: str | None = None
 
     @app.put("/api/settings")
     def put_settings(body: SettingsIn) -> dict[str, bool]:
@@ -87,6 +93,10 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
             if body.units not in UNITS:
                 raise HTTPException(400, "unsupported units")
             db.set("units", body.units)
+        if body.default_group is not None:
+            if body.default_group != "auto" and body.default_group not in sports.NAMES:
+                raise HTTPException(400, "unknown sport group")
+            db.set("default_group", body.default_group)
         return {"ok": True}
 
     # --- setup: Strava application, OAuth, demo -----------------------------------------------
@@ -176,14 +186,22 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
     # --- data ---------------------------------------------------------------------------------
 
     @app.get("/api/dashboard")
-    def get_dashboard() -> dict[str, Any]:
-        return stats.dashboard(db)
+    def get_dashboard(group: str | None = None) -> dict[str, Any]:
+        return stats.dashboard(db, group)
+
+    @app.get("/api/period")
+    def get_period(kind: str = "week", group: str | None = None, anchor: str | None = None) -> dict[str, Any]:
+        try:
+            day = date.fromisoformat(anchor) if anchor else None
+        except ValueError as exc:
+            raise HTTPException(400, "anchor must be a date (YYYY-MM-DD)") from exc
+        return stats.period(db, group, kind, day)
 
     @app.get("/api/activities")
     def get_activities(
-        offset: int = 0, limit: int = 50, sort: str = "date", order: str = "desc"
+        offset: int = 0, limit: int = 50, sort: str = "date", order: str = "desc", group: str = sports.ALL
     ) -> dict[str, Any]:
-        return stats.activities(db, offset, limit, sort, order)
+        return stats.activities(db, offset, limit, sort, order, group)
 
     # --- frontend -----------------------------------------------------------------------------
 

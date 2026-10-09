@@ -32,6 +32,14 @@ const KM_PER_MI = 1.609344;
 function distance(m, digits = 1) {
   return units === "imperial" ? `${nf(m / 1000 / KM_PER_MI, digits)} mi` : `${nf(m / 1000, digits)} km`;
 }
+// no elevation for swimming and for activities without a distance
+const climb = (a) => (a.group === "swim" || !a.distance ? "–" : elevation(a.elevation_gain));
+// swimming is counted in metres (yards), everything else in km (mi); no distance → dash
+function distanceOf(m, group, digits = 1) {
+  if (!m) return "–";
+  if (group === "swim") return units === "imperial" ? `${nf(m * 1.09361, 0)} yd` : `${nf(m, 0)} m`;
+  return distance(m, digits);
+}
 function elevation(m) {
   return units === "imperial" ? `${nf(m * 3.28084, 0)} ft` : `${nf(m, 0)} m`;
 }
@@ -44,10 +52,12 @@ function hours(s) {
   return `${h} h ${String(m).padStart(2, "0")}`;
 }
 const SPEED_SPORTS = new Set(["Ride", "GravelRide", "MountainBikeRide", "EBikeRide", "VirtualRide", "Velomobile", "Handcycle", "InlineSkate", "NordicSki", "AlpineSki", "BackcountrySki", "Kayaking", "Rowing", "Canoeing"]);
-// running-like sports get a pace (min/km), wheels and skis a speed (km/h)
-function pace(metres, seconds, sport) {
+const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60) === 60 ? 0 : Math.round(s % 60)).padStart(2, "0")}`;
+// running and walking get a pace (min/km), swimming min/100 m, wheels and skis a speed (km/h)
+function pace(metres, seconds, sport, group) {
   if (!metres || !seconds) return "–";
-  if (SPEED_SPORTS.has(sport)) {
+  if (group === "swim") return units === "imperial" ? `${mmss(seconds / (metres * 1.09361 / 100))} /100 yd` : `${mmss(seconds / (metres / 100))} /100 m`;
+  if (group === "ride" || SPEED_SPORTS.has(sport)) {
     const kmh = metres / 1000 / (seconds / 3600);
     return units === "imperial" ? `${nf(kmh / KM_PER_MI)} mph` : `${nf(kmh)} km/h`;
   }
@@ -57,8 +67,35 @@ function pace(metres, seconds, sport) {
 }
 const date = (iso, opts = { day: "numeric", month: "short", year: "numeric" }) => new Date(iso).toLocaleDateString(lang, opts);
 const dateTime = (iso) => new Date(iso).toLocaleString(lang, { weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
-const SPORT_ICON = { Run: "🏃", TrailRun: "⛰️", VirtualRun: "🏃", Ride: "🚴", Walk: "🚶", Hike: "🥾", Swim: "🏊" };
+const SPORT_ICON = {
+  Run: "🏃", TrailRun: "⛰️", VirtualRun: "🏃", Walk: "🚶", Hike: "🥾", Swim: "🏊", Ride: "🚴", MountainBikeRide: "🚵",
+  GravelRide: "🚴", EBikeRide: "🚴", EMountainBikeRide: "🚵", VirtualRide: "🚴", WeightTraining: "🏋️", Workout: "💪",
+  Yoga: "🧘", AlpineSki: "⛷️", BackcountrySki: "⛷️", NordicSki: "⛷️", Snowboard: "🏂", Rowing: "🚣", Kayaking: "🛶",
+  RockClimbing: "🧗", Tennis: "🎾", Soccer: "⚽",
+};
 const icon = (sport) => SPORT_ICON[sport] || "•";
+const GROUP_ICON = { run: "🏃", walk: "🚶", ride: "🚴", swim: "🏊", other: "💪", all: "∑" };
+const GROUP_ORDER = ["run", "walk", "ride", "swim", "other"];
+// Re-rendering a view rebuilds the chip row; keep its horizontal scroll so a tapped chip stays in place.
+function keepChipScroll() {
+  const x = $(".chips")?.scrollLeft || 0;
+  return () => { const row = $(".chips"); if (row) row.scrollLeft = x; };
+}
+// on first render, scroll the chip row so the selected group is visible (without moving the page)
+function revealChip() {
+  const row = $(".chips"), chip = row?.querySelector(".chip.on");
+  if (!chip) return;
+  const left = chip.offsetLeft - row.offsetLeft, right = left + chip.offsetWidth;
+  if (left < row.scrollLeft || right > row.scrollLeft + row.clientWidth) row.scrollLeft = left - 16;
+}
+// chips for the groups the user actually has, plus "all" when there is more than one
+function groupChips(counts, current) {
+  const groups = GROUP_ORDER.filter((g) => counts[g] || (g === current && g in counts));
+  if (groups.length < 2) return "";
+  return `<div class="chips" role="tablist">${[...groups, "all"].map((g) =>
+    `<button class="chip ${g === current ? "on" : ""}" role="tab" aria-selected="${g === current}" data-group="${g}">` +
+    `<span aria-hidden="true">${GROUP_ICON[g]}</span> ${esc(t(`group.${g}`))}</button>`).join("")}</div>`;
+}
 
 // ---------- API ----------
 
@@ -98,9 +135,9 @@ async function boot() {
 
 function route(notice) {
   const view = (location.hash || "#dashboard").slice(1);
-  document.querySelectorAll(".nav a").forEach((a) => a.classList.toggle("on", a.dataset.view === view));
+  document.querySelectorAll(".nav a").forEach((a) => a.classList.toggle("on", a.dataset.view === (view === "period" ? "dashboard" : view)));
   renderBanner(notice);
-  ({ dashboard: renderDashboard, activities: renderActivities, settings: renderSettings }[view] || renderDashboard)();
+  ({ dashboard: renderDashboard, activities: renderActivities, settings: renderSettings, period: renderPeriod }[view] || renderDashboard)();
 }
 window.addEventListener("hashchange", () => route());
 
@@ -202,64 +239,93 @@ function change(current, previous) {
   const pct = Math.round(((current - previous) / previous) * 100);
   return `<span class="${pct >= 0 ? "up" : "down"}">${esc(t("dash.vs_last_year", { sign: pct >= 0 ? "+" : "−", pct: Math.abs(pct) }))}</span>`;
 }
-function kpi(label, period) {
-  const c = period.current, p = period.previous_year;
-  return `<div class="card kpi"><div class="lbl">${esc(label)}</div>
-    <div class="val num">${distance(c.distance, 0)}</div>
-    <div class="sub num">${esc(t("dash.runs", { n: c.count }))} · ${hours(c.moving_time)} · ↑ ${elevation(c.elevation_gain)}</div>
-    <div class="sub">${change(c.distance, p.distance)}</div></div>`;
+// distance groups lead with distance, "other" and "all" with time
+function kpi(label, period, d, kind) {
+  const c = period.current, p = period.previous_year, byTime = d.measure === "time";
+  const parts = [esc(t(`count.${d.group}`, { n: c.count }))];
+  if (!byTime) parts.push(hours(c.moving_time));
+  if (!byTime && d.group !== "swim") parts.push(`↑ ${elevation(c.elevation_gain)}`);
+  return `<button class="card kpi" data-period="${kind}"><div class="lbl">${esc(label)} <span aria-hidden="true">›</span></div>
+    <div class="val num">${byTime ? hours(c.moving_time) : distanceOf(c.distance, d.group, 0)}</div>
+    <div class="sub num">${parts.join(" · ")}</div>
+    <div class="sub">${byTime ? change(c.moving_time, p.moving_time) : change(c.distance, p.distance)}</div></button>`;
 }
-function weeklyChart(weeks) {
-  const W = 600, H = 170, B = 22, max = Math.max(1, ...weeks.map((w) => w.distance));
+function weeklyChart(weeks, d) {
+  const byTime = d.measure === "time";
+  // value shown on the bar: km (mi), hours for time groups, km for swimming too (short labels)
+  const value = (w) => (byTime ? w.moving_time / 3600 : (units === "imperial" ? w.distance / KM_PER_MI : w.distance) / 1000);
+  const label = (w) => (byTime ? hours(w.moving_time) : distanceOf(w.distance, d.group));
+  weeks = weeks.map((w) => ({ ...w, v: value(w) }));
+  const W = 600, H = 170, B = 22, max = Math.max(0.001, ...weeks.map((w) => w.v));
   const bw = W / weeks.length;
   return `<svg class="bars" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(t("dash.weekly"))}">${weeks.map((w, i) => {
-    const h = ((H - B - 14) * w.distance) / max, x = i * bw + 4, y = H - B - h;
-    return `<rect class="${i === weeks.length - 1 ? "now" : ""}" x="${x}" y="${y}" width="${bw - 8}" height="${Math.max(h, w.distance ? 2 : 0)}" rx="3"><title>${esc(date(w.week_start, { day: "numeric", month: "short" }))}: ${distance(w.distance)}</title></rect>` +
-      (w.distance ? `<text x="${x + (bw - 8) / 2}" y="${y - 4}" text-anchor="middle">${nf((units === "imperial" ? w.distance / KM_PER_MI : w.distance) / 1000, 0)}</text>` : "") +
+    const h = ((H - B - 14) * w.v) / max, x = i * bw + 4, y = H - B - h;
+    return `<rect class="${i === weeks.length - 1 ? "now" : ""}" x="${x}" y="${y}" width="${bw - 8}" height="${Math.max(h, w.v ? 2 : 0)}" rx="3"><title>${esc(date(w.week_start, { day: "numeric", month: "short" }))}: ${label(w)}</title></rect>` +
+      (w.v ? `<text x="${x + (bw - 8) / 2}" y="${y - 4}" text-anchor="middle">${nf(w.v, w.v < 10 && (byTime || d.group === "swim") ? 1 : 0)}</text>` : "") +
       (i % 2 === 0 ? `<text x="${x + (bw - 8) / 2}" y="${H - 6}" text-anchor="middle">${esc(date(w.week_start, { day: "numeric", month: "numeric" }))}</text>` : "");
   }).join("")}</svg>`;
 }
 function activityRow(a) {
   return `<li data-id="${a.id}"><span class="type" aria-hidden="true">${icon(a.sport_type)}</span>
-    <span class="main"><div class="name">${esc(a.name)}</div><div class="meta">${esc(date(a.start_date_local))} · ${duration(a.moving_time)} · ${pace(a.distance, a.moving_time, a.sport_type)}</div></span>
-    <span class="dist num">${distance(a.distance)}</span></li>`;
+    <span class="main"><div class="name">${esc(a.name)}</div><div class="meta">${[esc(date(a.start_date_local)), duration(a.moving_time), a.distance ? pace(a.distance, a.moving_time, a.sport_type, a.group) : ""].filter(Boolean).join(" · ")}</div></span>
+    <span class="dist num">${a.distance ? distanceOf(a.distance, a.group) : duration(a.moving_time)}</span></li>`;
 }
+
+let dashGroup = null; // null: the server picks the default group
 
 async function renderDashboard() {
   const view = $("#view");
-  const d = await api("GET", "/api/dashboard");
-  if (!d.recent.length) { view.innerHTML = `<div class="card muted">${esc(t("dash.empty"))}</div>`; return; }
-  const all = d.all_time;
+  const d = await api("GET", `/api/dashboard${dashGroup ? `?group=${dashGroup}` : ""}`);
+  dashGroup = d.group;
+  if (!Object.keys(d.groups).length) { view.innerHTML = `<div class="card muted">${esc(t("dash.empty"))}</div>`; return; }
+  const all = d.all_time, byTime = d.measure === "time";
   view.innerHTML = `
     <div class="grid">
+      ${groupChips(d.groups, d.group)}
       <div class="kpis">
-        ${kpi(t("dash.week"), d.week)}${kpi(t("dash.month"), d.month)}${kpi(t("dash.year"), d.year)}
-        <div class="card kpi"><div class="lbl">${esc(t("dash.all_time"))}</div><div class="val num">${distance(all.distance, 0)}</div>
-          <div class="sub num">${esc(t("dash.runs", { n: all.count }))} · ↑ ${elevation(all.elevation_gain)}</div>
-          <div class="sub">${all.since ? esc(t("dash.since", { date: date(all.since) })) : ""}</div></div>
+        ${kpi(t("dash.week"), d.week, d, "week")}${kpi(t("dash.month"), d.month, d, "month")}${kpi(t("dash.year"), d.year, d, "year")}
+        <button class="card kpi" data-period="all"><div class="lbl">${esc(t("dash.all_time"))} <span aria-hidden="true">›</span></div>
+          <div class="val num">${byTime ? hours(all.moving_time) : distanceOf(all.distance, d.group, 0)}</div>
+          <div class="sub num">${esc(t(`count.${d.group}`, { n: all.count }))}${byTime || d.group === "swim" ? "" : ` · ↑ ${elevation(all.elevation_gain)}`}</div>
+          <div class="sub">${all.since ? esc(t("dash.since", { date: date(all.since) })) : ""}</div></button>
       </div>
       <div class="grid dash">
-        <section class="card"><h2>${esc(t("dash.weekly"))}</h2>${weeklyChart(d.weekly)}
+        <section class="card"><h2>${esc(t(byTime ? "dash.weekly_time" : "dash.weekly"))}</h2>${weeklyChart(d.weekly, d)}
           <div class="muted" style="font-size:14px">${esc(t("dash.streak", { n: d.streak_weeks }))}</div></section>
         <section class="card"><h2>${esc(t("dash.recent"))}</h2><ul class="list">${d.recent.map(activityRow).join("")}</ul></section>
       </div>
     </div>`;
   view.querySelectorAll(".list li").forEach((li) => (li.onclick = () => { location.hash = "#activities"; pendingDetail = +li.dataset.id; }));
+  view.querySelectorAll("[data-period]").forEach((b) => (b.onclick = () => {
+    per = { kind: b.dataset.period, anchor: null, group: d.group };
+    location.hash = "#period";
+  }));
+  revealChip();
+  view.querySelectorAll("[data-group]").forEach((b) => (b.onclick = async () => {
+    const restore = keepChipScroll();
+    dashGroup = b.dataset.group;
+    await renderDashboard();
+    restore();
+  }));
 }
 
 // ---------- activities: list on phone, table + detail panel on desktop ----------
 
-let acts = { items: [], total: 0, sort: "date", order: "desc" };
+let acts = { items: [], total: 0, sort: "date", order: "desc", group: "all", groups: {} };
 let pendingDetail = null;
+let detailPool = []; // activities the detail panel can show: the activity list or the period summary
 
 async function renderActivities() {
   const view = $("#view");
+  if (!Object.keys(acts.groups).length) acts.groups = (await api("GET", "/api/activities?limit=1")).groups;
+  const paceLabel = { run: "act.pace", walk: "act.pace", swim: "act.pace", ride: "act.speed" }[acts.group] || "act.pace_speed";
   view.innerHTML = `<h1>${esc(t("act.title"))}</h1>
-    <div class="acts-wrap">
+    ${groupChips(acts.groups, acts.group)}
+    <div class="acts-wrap with-table">
       <div class="card">
         <ul class="list" id="actList"></ul>
         <table class="acts"><thead><tr>
-          ${[["date", "act.date", ""], [null, "act.name", ""], ["distance", "act.distance", "r"], ["time", "act.time", "r"], [null, "act.pace", "r"], ["elevation", "act.elevation", "r"]]
+          ${[["date", "act.date", ""], [null, "act.name", ""], ["distance", "act.distance", "r"], ["time", "act.time", "r"], [null, paceLabel, "r"], ["elevation", "act.elevation", "r"]]
             .map(([s, k, c]) => `<th class="${c}" ${s ? `data-sort="${s}"` : ""}>${esc(t(k))}${s === acts.sort ? (acts.order === "desc" ? " ↓" : " ↑") : ""}</th>`).join("")}
         </tr></thead><tbody id="actRows"></tbody></table>
         <div style="margin-top:12px"><button id="more" hidden>${esc(t("act.more"))}</button></div>
@@ -271,7 +337,15 @@ async function renderActivities() {
     acts.sort = th.dataset.sort;
     renderActivities();
   }));
+  view.querySelectorAll("[data-group]").forEach((b) => (b.onclick = async () => {
+    const restore = keepChipScroll();
+    acts.group = b.dataset.group;
+    await renderActivities();
+    restore();
+  }));
+  revealChip();
   acts.items = [];
+  detailPool = acts.items;
   await loadMore();
   $("#more").onclick = loadMore;
   if (window.matchMedia("(min-width: 1280px)").matches && !pendingDetail) $("#side").innerHTML = `<div class="card muted">${esc(t("act.select"))}</div>`;
@@ -279,40 +353,173 @@ async function renderActivities() {
 }
 
 async function loadMore() {
-  const page = await api("GET", `/api/activities?offset=${acts.items.length}&limit=50&sort=${acts.sort}&order=${acts.order}`);
+  const page = await api("GET", `/api/activities?offset=${acts.items.length}&limit=50&sort=${acts.sort}&order=${acts.order}&group=${acts.group}`);
   acts.items.push(...page.items);
+  acts.groups = page.groups;
   acts.total = page.total;
   $("#actList").insertAdjacentHTML("beforeend", page.items.map(activityRow).join(""));
   $("#actRows").insertAdjacentHTML("beforeend", page.items.map((a) => `<tr data-id="${a.id}">
     <td>${esc(date(a.start_date_local))}</td><td class="name">${icon(a.sport_type)} ${esc(a.name)}</td>
-    <td class="r">${distance(a.distance)}</td><td class="r">${duration(a.moving_time)}</td>
-    <td class="r">${pace(a.distance, a.moving_time, a.sport_type)}</td><td class="r">${elevation(a.elevation_gain)}</td></tr>`).join(""));
+    <td class="r">${distanceOf(a.distance, a.group)}</td><td class="r">${duration(a.moving_time)}</td>
+    <td class="r">${pace(a.distance, a.moving_time, a.sport_type, a.group)}</td><td class="r">${climb(a)}</td></tr>`).join(""));
   document.querySelectorAll("#actList li, #actRows tr").forEach((el) => (el.onclick = () => showDetail(+el.dataset.id)));
   $("#more").hidden = acts.items.length >= acts.total;
 }
 
 async function showDetail(id) {
-  let a = acts.items.find((x) => x.id === id);
+  const a = detailPool.find((x) => x.id === id);
   if (!a) return;
   document.querySelectorAll("#actRows tr").forEach((tr) => tr.classList.toggle("on", +tr.dataset.id === id));
-  const hr = a.average_heartrate ? t("act.avg_max", { avg: Math.round(a.average_heartrate), max: Math.round(a.max_heartrate || 0) }) : "–";
+  const hr = a.average_heartrate ? t("act.avg_max", { avg: Math.round(a.average_heartrate), max: Math.round(a.max_heartrate || 0) }) : "";
+  // only the tiles that mean something for this activity (a workout has no distance or pace)
+  const tiles = [
+    a.distance ? [distanceOf(a.distance, a.group, 2), "act.distance"] : null,
+    [duration(a.moving_time), "act.time"],
+    a.distance ? [pace(a.distance, a.moving_time, a.sport_type, a.group), a.group === "ride" || SPEED_SPORTS.has(a.sport_type) ? "act.speed" : "act.pace"] : null,
+    a.distance && a.group !== "swim" ? [elevation(a.elevation_gain), "act.elevation"] : null,
+    hr ? [hr, "act.heartrate"] : null,
+  ].filter(Boolean);
   $("#side").innerHTML = `<div class="detail card" role="dialog" aria-label="${esc(a.name)}">
     <button class="close" id="closeDetail">${esc(t("act.close"))}</button>
     <div class="muted">${icon(a.sport_type)} ${esc(dateTime(a.start_date_local))}</div>
     <h2 style="color:var(--text);font-size:20px;margin-top:6px">${esc(a.name)}</h2>
-    <div class="stats num">
-      <div><b>${distance(a.distance, 2)}</b><span>${esc(t("act.distance"))}</span></div>
-      <div><b>${duration(a.moving_time)}</b><span>${esc(t("act.time"))}</span></div>
-      <div><b>${pace(a.distance, a.moving_time, a.sport_type)}</b><span>${esc(t("act.pace"))}</span></div>
-      <div><b>${elevation(a.elevation_gain)}</b><span>${esc(t("act.elevation"))}</span></div>
-      <div style="grid-column:span 2"><b>${esc(hr)}</b><span>${esc(t("act.heartrate"))}</span></div>
-    </div>
+    <div class="stats num">${tiles.map(([v, k], i) =>
+      `<div${i === tiles.length - 1 && tiles.length % 2 ? ' style="grid-column:span 2"' : ""}><b>${esc(v)}</b><span>${esc(t(k))}</span></div>`).join("")}</div>
     ${a.source === "strava" ? `<a class="strava-link" href="https://www.strava.com/activities/${a.id}" target="_blank" rel="noopener">${esc(t("act.view_on_strava"))}</a>` : ""}
   </div>`;
   $("#closeDetail").onclick = () => {
     $("#side").innerHTML = window.matchMedia("(min-width: 1280px)").matches ? `<div class="card muted">${esc(t("act.select"))}</div>` : "";
     document.querySelectorAll("#actRows tr.on").forEach((tr) => tr.classList.remove("on"));
   };
+}
+
+// ---------- period summary: opened from the dashboard tiles ----------
+
+let per = { kind: "week", anchor: null, group: null };
+let periodNav = null; // { prev, next, go } of the period on screen, used by the swipe gesture
+
+// Horizontal swipe on the period summary works like the ‹ › arrows: right = earlier, left = later.
+// Ignored on the scrolling chip row, in the open detail sheet and from the screen edge (system back).
+let touch = null;
+document.addEventListener("touchstart", (e) => {
+  const t0 = e.touches[0];
+  touch = null;
+  if (!periodNav || location.hash !== "#period" || e.touches.length > 1) return;
+  if (e.target.closest(".chips, .detail, .nav") || t0.clientX < 24 || t0.clientX > innerWidth - 24) return;
+  touch = { x: t0.clientX, y: t0.clientY, at: Date.now() };
+}, { passive: true });
+document.addEventListener("touchend", (e) => {
+  if (!touch || !periodNav) return;
+  const t1 = e.changedTouches[0], dx = t1.clientX - touch.x, dy = t1.clientY - touch.y;
+  const swipe = Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy) && Date.now() - touch.at < 800;
+  touch = null;
+  if (!swipe) return;
+  const target = dx > 0 ? periodNav.prev : periodNav.next;
+  if (target) periodNav.go(target, dx > 0 ? -1 : 1);
+}, { passive: true });
+
+function periodTitle(p) {
+  const s = new Date(p.start), e = new Date(p.end);
+  if (p.kind === "week") {
+    const same = s.getMonth() === e.getMonth();
+    const from = s.toLocaleDateString(lang, same ? { day: "numeric" } : { day: "numeric", month: "short" });
+    return `${t("period.week")} · ${from}–${e.toLocaleDateString(lang, { day: "numeric", month: "short", year: "numeric" })}`;
+  }
+  if (p.kind === "month") {
+    const m = s.toLocaleDateString(lang, { month: "long", year: "numeric" });
+    return m.charAt(0).toUpperCase() + m.slice(1);
+  }
+  if (p.kind === "year") return String(s.getFullYear());
+  return `${t("period.all")} · ${t("period.since", { date: date(p.start) })}`;
+}
+function bucketLabel(kind, iso, i) {
+  const d = new Date(iso);
+  if (kind === "week") return d.toLocaleDateString(lang, { weekday: "short" });
+  if (kind === "month") return i % 5 === 0 ? String(d.getDate()) : "";
+  if (kind === "year") return d.toLocaleDateString(lang, { month: "short" });
+  return String(d.getFullYear());
+}
+// drawn at the real width of the page, so text stays small on wide screens instead of being scaled up
+function bucketChart(p, width) {
+  const byTime = p.measure === "time";
+  const value = (b) => (byTime ? b.moving_time / 3600 : (units === "imperial" ? b.distance / KM_PER_MI : b.distance) / 1000);
+  const items = p.buckets.map((b) => ({ ...b, v: value(b) }));
+  const W = Math.max(300, Math.round(width)), H = 190, B = 22, max = Math.max(0.001, ...items.map((b) => b.v));
+  const bw = W / items.length, gap = Math.min(16, Math.max(2, bw * 0.25));
+  const showValues = items.length <= 12;
+  return `<svg class="bars" viewBox="0 0 ${W} ${H}" role="img">${items.map((b, i) => {
+    const h = ((H - B - 14) * b.v) / max, x = i * bw + gap / 2, y = H - B - h, w = bw - gap;
+    const title = `${date(b.start)}: ${byTime ? hours(b.moving_time) : distanceOf(b.distance, p.group)}`;
+    return `<rect x="${x}" y="${y}" width="${w}" height="${Math.max(h, b.v ? 2 : 0)}" rx="2"><title>${esc(title)}</title></rect>` +
+      (showValues && b.v ? `<text x="${x + w / 2}" y="${y - 4}" text-anchor="middle">${nf(b.v, b.v < 10 ? 1 : 0)}</text>` : "") +
+      `<text x="${x + w / 2}" y="${H - 6}" text-anchor="middle">${esc(bucketLabel(p.kind, b.start, i))}</text>`;
+  }).join("")}</svg>`;
+}
+function vsLine(label, current, previous) {
+  if (!previous) return "";
+  const pct = Math.round(((current - previous) / previous) * 100);
+  return `<div class="sub"><span class="${pct >= 0 ? "up" : "down"}">${pct >= 0 ? "+" : "−"}${Math.abs(pct)}%</span> ${esc(label)}</div>`;
+}
+
+async function renderPeriod() {
+  const view = $("#view");
+  const q = new URLSearchParams({ kind: per.kind, ...(per.group ? { group: per.group } : {}), ...(per.anchor ? { anchor: per.anchor } : {}) });
+  const p = await api("GET", `/api/period?${q}`);
+  per.group = p.group;
+  detailPool = p.items;
+  const c = p.current, byTime = p.measure === "time";
+  const main = (x) => (byTime ? x.moving_time : x.distance);
+  const values = [
+    [byTime ? hours(c.moving_time) : (c.distance ? distanceOf(c.distance, p.group, p.group === "swim" || c.distance >= 100000 ? 0 : 1) : "0"), byTime ? "act.time" : "act.distance"],
+    byTime ? null : [hours(c.moving_time), "act.time"],
+    byTime || p.group === "swim" ? null : [elevation(c.elevation_gain), "act.elevation"],
+    [String(c.count), "period.count"],
+  ].filter(Boolean);
+  const hl = p.highlights, find = (id) => p.items.find((a) => a.id === id);
+  const longest = find(hl.longest), highest = find(hl.highest), fastest = find(hl.fastest);
+  const highlight = (key, a, value) => (a ? `<button class="card hl" data-id="${a.id}"><div class="lbl">${esc(t(`period.${key}`))}</div>
+    <div class="val num">${value}</div><div class="sub">${icon(a.sport_type)} ${esc(a.name)} · ${esc(date(a.start_date_local))}</div></button>` : "");
+  view.innerHTML = `
+    <a href="#dashboard" class="back">‹ ${esc(t("period.back"))}</a>
+    <div class="period-head">
+      <button class="arrow" id="prevP" ${p.prev_anchor ? "" : "disabled"} aria-label="${esc(t("period.prev"))}">‹</button>
+      <h1>${esc(periodTitle(p))}</h1>
+      <button class="arrow" id="nextP" ${p.next_anchor ? "" : "disabled"} aria-label="${esc(t("period.next"))}">›</button>
+    </div>
+    ${groupChips(p.groups, p.group)}
+    <div class="grid">
+      <section class="card">
+        <div class="pstats num">${values.map(([v, k]) => `<div><b>${v}</b><span>${esc(t(k))}</span></div>`).join("")}</div>
+        ${p.previous ? vsLine(t(`period.vs_${p.kind}`), main(c), main(p.previous)) : ""}
+        ${p.previous_year && p.kind !== "year" ? vsLine(t("period.vs_last_year"), main(c), main(p.previous_year)) : ""}
+      </section>
+      <section class="card" id="pchart"></section>
+      ${p.items.length ? `<div class="hls">
+        ${highlight("longest", longest, longest ? (byTime ? duration(longest.moving_time) : distanceOf(longest.distance, p.group)) : "")}
+        ${highlight("highest", highest, highest ? elevation(highest.elevation_gain) : "")}
+        ${highlight("fastest", fastest, fastest ? pace(fastest.distance, fastest.moving_time, fastest.sport_type, fastest.group) : "")}
+      </div>` : ""}
+      <div class="acts-wrap">
+        <section class="card"><h2>${esc(t("period.activities"))}</h2>
+          ${p.items.length ? `<ul class="list">${p.items.map(activityRow).join("")}</ul>` : `<p class="muted">${esc(t("period.empty"))}</p>`}</section>
+        <div class="side" id="side"></div>
+      </div>
+    </div>`;
+  $("#pchart").innerHTML = bucketChart(p, $("#pchart").clientWidth - 30);
+  if (p.items.length && window.matchMedia("(min-width: 1280px)").matches) $("#side").innerHTML = `<div class="card muted">${esc(t("act.select"))}</div>`;
+  const go = async (anchor, dir = 0) => {
+    const restore = keepChipScroll();
+    per.anchor = anchor;
+    await renderPeriod();
+    restore();
+    if (dir) $("#view .grid")?.classList.add(dir > 0 ? "in-right" : "in-left");
+  };
+  periodNav = { prev: p.prev_anchor, next: p.next_anchor, go };
+  $("#prevP").onclick = () => p.prev_anchor && go(p.prev_anchor, -1);
+  $("#nextP").onclick = () => p.next_anchor && go(p.next_anchor, 1);
+  view.querySelectorAll("[data-group]").forEach((b) => (b.onclick = () => { per.group = b.dataset.group; go(per.anchor); }));
+  view.querySelectorAll(".acts-wrap .list li, .hl").forEach((el) => (el.onclick = () => showDetail(+el.dataset.id)));
+  revealChip();
 }
 
 // ---------- settings ----------
@@ -328,6 +535,9 @@ function renderSettings() {
         <select id="lang"><option value="en">English</option><option value="pl">Polski</option></select>
         <label for="units">${esc(t("set.units"))}</label>
         <select id="units"><option value="metric">${esc(t("set.metric"))}</option><option value="imperial">${esc(t("set.imperial"))}</option></select>
+        <label for="defGroup">${esc(t("set.default_group"))}</label>
+        <select id="defGroup"><option value="auto">${esc(t("set.group_auto"))}</option>
+          ${[...GROUP_ORDER, "all"].map((g) => `<option value="${g}">${esc(t(`group.${g}`))}</option>`).join("")}</select>
       </section>
       <section class="card">
         <h3>${esc(t("set.connection"))}</h3>
@@ -342,6 +552,12 @@ function renderSettings() {
     </div>`;
   $("#lang").value = lang;
   $("#units").value = units;
+  $("#defGroup").value = s.settings.default_group || "auto";
+  $("#defGroup").onchange = async (e) => {
+    await api("PUT", "/api/settings", { default_group: e.target.value });
+    status.settings.default_group = e.target.value;
+    dashGroup = null;
+  };
   $("#lang").onchange = async (e) => { await api("PUT", "/api/settings", { language: e.target.value }); await loadLanguage(e.target.value); renderSettings(); };
   $("#units").onchange = async (e) => { await api("PUT", "/api/settings", { units: e.target.value }); units = e.target.value; };
   $("#reset").onclick = () => resetAll(s.mode !== "demo");
@@ -349,6 +565,8 @@ function renderSettings() {
 }
 
 async function resetAll(confirmFirst = false) {
+  dashGroup = null;
+  acts = { ...acts, group: "all", groups: {} };
   if (confirmFirst === true && !confirm(t("set.reset_confirm"))) return;
   await api("POST", "/api/reset");
   location.hash = "";

@@ -112,8 +112,14 @@ def test_demo_from_environment(make_app):
 
 def test_settings_validation(client):
     assert client.put("/api/settings", json={"language": "pl", "units": "imperial"}).status_code == 200
-    assert client.get("/api/status").json()["settings"] == {"language": "pl", "units": "imperial"}
+    assert client.put("/api/settings", json={"default_group": "ride"}).status_code == 200
+    assert client.get("/api/status").json()["settings"] == {
+        "language": "pl",
+        "units": "imperial",
+        "default_group": "ride",
+    }
     assert client.put("/api/settings", json={"language": "xx"}).status_code == 400
+    assert client.put("/api/settings", json={"default_group": "chess"}).status_code == 400
 
 
 def test_activities_sorting_and_paging(client):
@@ -128,3 +134,31 @@ def test_frontend_and_health(client):
     assert client.get("/healthz").json() == {"status": "ok"}
     assert "Trailbook" in client.get("/").text
     assert client.get("/static/i18n/pl.json").status_code == 200
+
+
+def test_dashboard_and_activities_by_group(client):
+    client.post("/api/setup/demo")
+    dash = client.get("/api/dashboard").json()
+    assert dash["group"] == "run"  # demo has the most runs
+    assert set(dash["groups"]) == {"run", "walk", "ride", "swim", "other"}
+    assert all(a["group"] == "run" for a in dash["recent"])
+
+    history = client.get("/api/activities?limit=1").json()["groups"]  # whole history, not only last year
+    other = client.get("/api/dashboard?group=other").json()
+    assert other["measure"] == "time" and other["all_time"]["count"] == history["other"]
+    assert client.get("/api/dashboard?group=all").json()["all_time"]["count"] == sum(history.values())
+
+    swims = client.get("/api/activities?group=swim&limit=200").json()
+    assert swims["total"] == history["swim"]
+    assert {a["sport_type"] for a in swims["items"]} == {"Swim"}
+
+    client.put("/api/settings", json={"default_group": "walk"})
+    assert client.get("/api/dashboard").json()["group"] == "walk"
+
+
+def test_period_endpoint(client):
+    client.post("/api/setup/demo")
+    p = client.get("/api/period?kind=month&group=run").json()
+    assert p["kind"] == "month" and p["group"] == "run" and p["buckets"]
+    assert client.get("/api/period?kind=year&anchor=2025-06-01").json()["start"] == "2025-01-01"
+    assert client.get("/api/period?anchor=not-a-date").status_code == 400
