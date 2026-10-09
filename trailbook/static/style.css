@@ -39,6 +39,9 @@ h2 { font-size: 15px; font-weight: 600; color: var(--muted); }
 
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; }
 .grid { display: grid; gap: 12px; }
+/* grid items may shrink below their content (long activity names are cut with "…"), otherwise one long
+   name widens the page and phones zoom out */
+.grid > *, .kpis > *, .hls > *, .acts-wrap > *, .pstats > * { min-width: 0; }
 .kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 button.card { font: inherit; color: inherit; text-align: left; width: 100%; cursor: pointer; font-weight: normal; }
 button.card:hover { border-color: var(--accent); }

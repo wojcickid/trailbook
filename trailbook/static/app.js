@@ -585,7 +585,8 @@ async function renderPeriod() {
         <div class="side" id="side"></div>
       </div>
     </div>`;
-  $("#pchart").innerHTML = bucketChart(p, $("#pchart").clientWidth - 30);
+  // never wider than the screen, even if something else on the page overflowed
+  $("#pchart").innerHTML = bucketChart(p, Math.min($("#pchart").clientWidth, document.documentElement.clientWidth - 32) - 30);
   if (p.items.length && window.matchMedia("(min-width: 1280px)").matches) $("#side").innerHTML = `<div class="card muted">${esc(t("act.select"))}</div>`;
   const go = async (anchor, dir = 0) => {
     const restore = keepChipScroll();
