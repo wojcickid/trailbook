@@ -6,6 +6,19 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-10-09
+
+### Added
+- Import of the free Strava archive (the ZIP from “Request Your Archive”, or its `activities.csv`) in the
+  setup wizard and in Settings, with an upload progress bar. Re-importing updates activities instead of
+  duplicating them; UTC dates are converted to the browser's time zone.
+
+### Changed
+- The setup wizard offers the archive import first and explains that the Strava API requires a Strava
+  subscription of the application owner (since July 2026).
+- Readable messages for an inactive Strava API application and for revoked access, instead of the raw
+  API error.
+
 ## [0.2.0] - 2026-10-09
 
 ### Added
@@ -37,6 +50,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - Demo mode with generated, made-up activities.
 - Docker image and Compose file.
 
-[Unreleased]: https://github.com/wojcickid/trailbook/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/wojcickid/trailbook/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/wojcickid/trailbook/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/wojcickid/trailbook/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/wojcickid/trailbook/releases/tag/v0.1.0
