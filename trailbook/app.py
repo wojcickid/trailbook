@@ -1,0 +1,202 @@
+"""HTTP API, Strava OAuth flow and the single-page frontend."""
+
+import logging
+import secrets
+import time
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlparse
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from . import __version__, demo, stats
+from .config import Config
+from .db import Database
+from .strava import StravaClient, StravaError
+from .sync import Syncer
+
+STATIC = Path(__file__).parent / "static"
+LANGUAGES = ("en", "pl")
+UNITS = ("metric", "imperial")
+STATE_TTL = 600  # seconds an OAuth "state" stays valid
+
+log = logging.getLogger("trailbook")
+
+
+def create_app(config: Config | None = None, client_factory=StravaClient) -> FastAPI:
+    config = config or Config.from_env()
+    db = Database(config.db_path)
+    syncer = Syncer(db, config.sync_interval, client_factory)
+
+    if config.demo and db.get("mode") is None:
+        _enter_demo(db)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        syncer.start()
+        yield
+        syncer.stop()
+
+    app = FastAPI(title="Trailbook", version=__version__, lifespan=lifespan, docs_url=None, redoc_url=None)
+    app.state.db, app.state.syncer, app.state.config = db, syncer, config
+
+    def redirect_uri(request: Request) -> str:
+        base = config.public_url or str(request.base_url).rstrip("/")
+        return f"{base}/auth/strava/callback"
+
+    # --- status and settings ------------------------------------------------------------------
+
+    @app.get("/healthz")
+    def healthz() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.get("/api/status")
+    def status(request: Request) -> dict[str, Any]:
+        app_cfg = db.get("strava_app")
+        uri = redirect_uri(request)
+        return {
+            "version": __version__,
+            "mode": db.get("mode", "setup"),  # setup | demo | strava
+            "settings": {"language": db.get("language"), "units": db.get("units", "metric")},
+            "setup": {
+                "has_app": app_cfg is not None,
+                "client_id": app_cfg["client_id"] if app_cfg else None,
+                "redirect_uri": uri,
+                "callback_domain": urlparse(uri).hostname,
+            },
+            "athlete": db.get("athlete"),
+            "activities": db.activity_count(),
+            "sync": syncer.status(),
+        }
+
+    class SettingsIn(BaseModel):
+        language: str | None = None
+        units: str | None = None
+
+    @app.put("/api/settings")
+    def put_settings(body: SettingsIn) -> dict[str, bool]:
+        if body.language is not None:
+            if body.language not in LANGUAGES:
+                raise HTTPException(400, "unsupported language")
+            db.set("language", body.language)
+        if body.units is not None:
+            if body.units not in UNITS:
+                raise HTTPException(400, "unsupported units")
+            db.set("units", body.units)
+        return {"ok": True}
+
+    # --- setup: Strava application, OAuth, demo -----------------------------------------------
+
+    class AppIn(BaseModel):
+        client_id: str = Field(pattern=r"^\d{1,12}$")
+        client_secret: str = Field(pattern=r"^[0-9a-fA-F]{40}$")
+
+    @app.post("/api/setup/app")
+    def setup_app(body: AppIn) -> dict[str, bool]:
+        db.set("strava_app", {"client_id": body.client_id, "client_secret": body.client_secret.lower()})
+        return {"ok": True}
+
+    @app.get("/auth/strava/login")
+    def login(request: Request) -> RedirectResponse:
+        client = syncer.client()
+        if client is None:
+            return RedirectResponse("/?error=no_app", status_code=303)
+        state = secrets.token_urlsafe(24)
+        db.set("oauth_state", {"value": state, "expires": time.time() + STATE_TTL})
+        return RedirectResponse(client.authorize_url(redirect_uri(request), state), status_code=303)
+
+    @app.get("/auth/strava/callback")
+    def callback(state: str = "", code: str = "", scope: str = "", error: str = "") -> RedirectResponse:
+        expected = db.get("oauth_state") or {}
+        db.delete("oauth_state")
+        if error:
+            return RedirectResponse("/?error=denied", status_code=303)
+        if (
+            not secrets.compare_digest(state, expected.get("value", ""))
+            or expected.get("expires", 0) < time.time()
+        ):
+            return RedirectResponse("/?error=state", status_code=303)
+        if "activity:read" not in scope:
+            return RedirectResponse("/?error=scope", status_code=303)
+        client = syncer.client()
+        try:
+            token = client.exchange_code(code) if client else None
+        except StravaError as exc:
+            log.warning("Token exchange failed: %s", exc)
+            token = None
+        if not token:
+            return RedirectResponse("/?error=token", status_code=303)
+        athlete = token.get("athlete") or {}
+        if db.get("mode") == "demo":
+            db.clear_activities()
+        db.set("strava_token", {k: token[k] for k in ("access_token", "refresh_token", "expires_at")})
+        db.set(
+            "athlete",
+            {
+                "id": athlete.get("id"),
+                "firstname": athlete.get("firstname"),
+                "lastname": athlete.get("lastname"),
+            },
+        )
+        db.set("mode", "strava")
+        syncer.trigger()
+        return RedirectResponse("/?connected=1", status_code=303)
+
+    @app.post("/api/setup/demo")
+    def start_demo() -> dict[str, bool]:
+        if db.get("mode") == "strava":
+            raise HTTPException(409, "disconnect Strava first")
+        _enter_demo(db)
+        return {"ok": True}
+
+    @app.post("/api/sync")
+    def sync_now() -> dict[str, bool]:
+        if db.get("mode") != "strava":
+            raise HTTPException(409, "not connected to Strava")
+        syncer.trigger()
+        return {"ok": True}
+
+    @app.post("/api/reset")
+    def reset() -> dict[str, bool]:
+        """Disconnect Strava (revoking access), leave demo, delete all activities and credentials."""
+        client, token = syncer.client(), db.get("strava_token")
+        if client and token:
+            try:
+                client.deauthorize(token["access_token"])
+            except Exception:  # best effort: the user can also revoke access on strava.com
+                log.warning("Deauthorization failed", exc_info=True)
+        db.clear_activities()
+        db.delete("strava_token", "strava_app", "athlete", "mode", "last_sync", "oauth_state")
+        return {"ok": True}
+
+    # --- data ---------------------------------------------------------------------------------
+
+    @app.get("/api/dashboard")
+    def get_dashboard() -> dict[str, Any]:
+        return stats.dashboard(db)
+
+    @app.get("/api/activities")
+    def get_activities(
+        offset: int = 0, limit: int = 50, sort: str = "date", order: str = "desc"
+    ) -> dict[str, Any]:
+        return stats.activities(db, offset, limit, sort, order)
+
+    # --- frontend -----------------------------------------------------------------------------
+
+    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+    @app.get("/", include_in_schema=False)
+    def index() -> FileResponse:
+        return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
+
+    return app
+
+
+def _enter_demo(db: Database) -> None:
+    db.clear_activities()
+    db.upsert_activities(demo.generate())
+    db.set("mode", "demo")
