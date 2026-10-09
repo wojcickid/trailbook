@@ -42,6 +42,10 @@ class Syncer:
     def status(self) -> dict[str, Any]:
         return asdict(self.state)
 
+    def forget(self) -> None:
+        """Clear the state after disconnecting, so old errors do not show up next to imported data."""
+        self.state = SyncState()
+
     def start(self) -> None:
         if self._thread is None:
             self._thread = threading.Thread(target=self._loop, name="trailbook-sync", daemon=True)

@@ -179,3 +179,6 @@ def test_inactive_application_is_reported(client, fake_strava):
         del fake_strava.list_activities
     sync = client.get("/api/status").json()["sync"]
     assert sync["error_code"] == "inactive"
+    # after disconnecting, the old error is gone (it would otherwise show next to an imported archive)
+    client.post("/api/reset")
+    assert client.get("/api/status").json()["sync"]["error_code"] is None

@@ -156,7 +156,7 @@ function renderBanner(notice) {
     html = esc(t("sync.waiting", { time: new Date(s.waiting_until * 1000).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" }), n: s.fetched }));
   } else if (s.running) {
     html = esc(t("sync.running", { n: s.fetched }));
-  } else if (s.error) {
+  } else if (s.error && status.mode === "strava") { // sync errors only matter while connected to the API
     kind = "bad";
     const apiLink = `<a href="https://www.strava.com/settings/api" target="_blank" rel="noopener">strava.com/settings/api</a>`;
     html = s.error_code === "inactive" ? `<span class="grow">${th("sync.inactive", { link: apiLink })}</span>`

@@ -215,6 +215,7 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
                 log.warning("Deauthorization failed", exc_info=True)
         db.clear_activities()
         db.delete("strava_token", "strava_app", "athlete", "mode", "last_sync", "oauth_state", "last_import")
+        syncer.forget()
         return {"ok": True}
 
     # --- data ---------------------------------------------------------------------------------
