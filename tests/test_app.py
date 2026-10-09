@@ -131,8 +131,16 @@ def test_activities_sorting_and_paging(client):
 
 
 def test_frontend_and_health(client):
+    from trailbook import __version__
+
     assert client.get("/healthz").json() == {"status": "ok"}
-    assert "Trailbook" in client.get("/").text
+    page = client.get("/")
+    assert "Trailbook" in page.text and page.headers["cache-control"] == "no-cache"
+    # each release gets new asset URLs, and assets are revalidated, so phones never keep stale files
+    assert (
+        f"/static/app.js?v={__version__}" in page.text and f"/static/style.css?v={__version__}" in page.text
+    )
+    assert client.get(f"/static/app.js?v={__version__}").headers["cache-control"] == "no-cache"
     assert client.get("/static/i18n/pl.json").status_code == 200
 
 
