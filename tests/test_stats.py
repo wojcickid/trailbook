@@ -159,3 +159,54 @@ def test_period_offers_only_groups_with_activities_in_it(tmp_path):
     assert march["groups"] == {"run": 1}
     empty = stats.period(db, "swim", "month", date(2026, 3, 10), today=date(2026, 5, 1))
     assert empty["groups"] == {"run": 1, "swim": 0}  # the viewed group stays, even with nothing in it
+
+
+def test_period_comparisons_ytd_mtd_and_full_periods(tmp_path):
+    db = Database(tmp_path / "t.db")
+
+    def run(i, day):
+        return {
+            "id": i,
+            "name": "r",
+            "sport_type": "Run",
+            "start_date": f"{day}T07:00:00Z",
+            "start_date_local": f"{day}T09:00:00",
+            "distance": 1000,
+            "moving_time": 300,
+            "elapsed_time": 300,
+            "elevation_gain": 0,
+            "source": "demo",
+        }
+
+    days = [
+        "2024-12-31",
+        "2025-02-28",
+        "2025-03-01",
+        "2025-03-03",
+        "2025-03-31",
+        "2025-10-05",
+        "2025-10-20",
+        "2026-09-05",
+        "2026-09-20",
+        "2026-10-05",
+    ]
+    db.upsert_activities([run(i, d) for i, d in enumerate(days)])
+    today = date(2026, 10, 9)
+
+    # finished month: the whole February, not "31 days from 1 February" (which would reach into March)
+    march = stats.period(db, "run", "month", date(2025, 3, 15), today=today)
+    assert march["current"]["count"] == 3 and march["previous"]["count"] == 1
+
+    # finished year: all of 2024 including 31 December (2024 is a leap year)
+    y2025 = stats.period(db, "run", "year", date(2025, 6, 1), today=today)
+    assert y2025["previous"]["count"] == 1 and y2025["previous_year"]["count"] == 1
+
+    # running month (MTD): 1–9 October 2026 vs 1–9 September 2026 and 1–9 October 2025
+    october = stats.period(db, "run", "month", today=today)
+    assert october["current"]["count"] == 1
+    assert october["previous"]["count"] == 1  # 5 Sep counts, 20 Sep does not
+    assert october["previous_year"]["count"] == 1  # 5 Oct 2025 counts, 20 Oct 2025 does not
+
+    # running year (YTD): up to 9 October in both years
+    year = stats.period(db, "run", "year", today=today)
+    assert year["previous"]["count"] == year["previous_year"]["count"] == 5

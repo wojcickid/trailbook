@@ -267,7 +267,10 @@ def period(
     previous = None
     if kind != "all":
         prev_start = _shift(kind, start, -1)
-        previous = _totals(db, group, prev_start, prev_start + length)
+        prev_end = start - timedelta(days=1)  # a finished period is compared with the whole previous one
+        if upto < end:  # a running period (WTD/MTD/YTD) with the same stretch of the previous one
+            prev_end = _year_ago(upto) if kind == "year" else min(prev_start + length, prev_end)
+        previous = _totals(db, group, prev_start, prev_end)
     where, params = sports.sql_filter(group)
     with db.connect() as conn:
         items = [
@@ -290,7 +293,10 @@ def period(
         "start": start.isoformat(),
         "end": end.isoformat(),
         "current": _totals(db, group, start, end),
+        "running": upto < end,  # week/month/year to date; finished periods are compared as a whole
         "previous": previous,
+        "previous_start": _shift(kind, start, -1).isoformat() if kind != "all" else None,
+        "previous_year_start": _year_ago(start).isoformat() if kind != "all" else None,
         "previous_year": None if kind == "all" else _totals(db, group, _year_ago(start), _year_ago(upto)),
         "buckets": _buckets(db, group, kind, start, end),
         "highlights": _highlights(items, group),
