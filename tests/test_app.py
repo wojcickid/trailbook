@@ -190,3 +190,10 @@ def test_inactive_application_is_reported(client, fake_strava):
     # after disconnecting, the old error is gone (it would otherwise show next to an imported archive)
     client.post("/api/reset")
     assert client.get("/api/status").json()["sync"]["error_code"] is None
+
+
+def test_records_endpoint(client):
+    client.post("/api/setup/demo")
+    distances = client.get("/api/records").json()["distances"]
+    assert distances and distances[0]["key"] == "5k" and distances[0]["count"] > 0
+    assert all(d["best"]["group"] == "run" for d in distances)

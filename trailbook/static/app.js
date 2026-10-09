@@ -139,7 +139,7 @@ function route(notice) {
   if (view === "period") readPeriodHash(rest);
   document.querySelectorAll(".nav a").forEach((a) => a.classList.toggle("on", a.dataset.view === (view === "period" ? "dashboard" : view)));
   renderBanner(notice);
-  ({ dashboard: renderDashboard, activities: renderActivities, settings: renderSettings, period: renderPeriod }[view] || renderDashboard)();
+  ({ dashboard: renderDashboard, activities: renderActivities, settings: renderSettings, period: renderPeriod, records: renderRecords }[view] || renderDashboard)();
 }
 window.addEventListener("hashchange", () => route());
 
@@ -614,6 +614,38 @@ async function renderPeriod() {
   view.querySelectorAll("[data-group]").forEach((b) => (b.onclick = () => { per.group = b.dataset.group; go(per.anchor); }));
   view.querySelectorAll(".acts-wrap .list li, .hl").forEach((el) => (el.onclick = () => showDetail(+el.dataset.id)));
   revealChip();
+}
+
+// ---------- running records by distance ----------
+
+async function renderRecords() {
+  const view = $("#view");
+  const { distances } = await api("GET", "/api/records");
+  detailPool = distances.flatMap((d) => [...d.top, ...d.per_year, d.best_recent].filter(Boolean));
+  const run = (a, big) => `<button class="rec-run${big ? " big" : ""}" data-id="${a.id}">
+      <span class="t num">${duration(a.elapsed_time)}</span>
+      <span class="m">${pace(a.distance, a.elapsed_time, a.sport_type, a.group)} · ${esc(date(a.start_date_local))}</span>
+      ${big ? `<span class="m">${distanceOf(a.distance, a.group, 2)} · ${esc(t("rec.moving", { time: duration(a.moving_time) }))}</span>
+        <span class="m">${icon(a.sport_type)} ${esc(a.name)}</span>` : ""}
+    </button>`;
+  view.innerHTML = `<h1>${esc(t("rec.title"))}</h1>
+    <p class="muted" style="margin-top:-6px;font-size:14px">${esc(t("rec.note"))}</p>
+    <div class="acts-wrap">
+      <div class="records">${distances.length ? distances.map((d) => `
+        <section class="card rec">
+          <div class="rec-head"><h3>${esc(t(`rec.${d.key}`))}</h3><span class="muted">${esc(t("count.run", { n: d.count }))}</span></div>
+          <div class="lbl">${esc(t("rec.best"))}</div>
+          ${run(d.best, true)}
+          ${d.best_recent && d.best_recent.id !== d.best.id ? `<div class="lbl">${esc(t("rec.recent"))}</div>${run(d.best_recent)}` : ""}
+          ${d.per_year.length > 1 ? `<div class="lbl">${esc(t("rec.per_year"))}</div>
+            <div class="years">${d.per_year.map((a) => `<button class="yr" data-id="${a.id}"><b>${a.start_date_local.slice(0, 4)}</b><span class="num">${duration(a.elapsed_time)}</span></button>`).join("")}</div>` : ""}
+          ${d.top.length > 1 ? `<details><summary>${esc(t("rec.top", { n: d.top.length }))}</summary>
+            <ol class="top">${d.top.map((a) => `<li><button data-id="${a.id}"><span class="num">${duration(a.elapsed_time)}</span><span class="muted">${esc(date(a.start_date_local))}</span></button></li>`).join("")}</ol></details>` : ""}
+        </section>`).join("") : `<div class="card muted">${esc(t("rec.empty"))}</div>`}</div>
+      <div class="side" id="side"></div>
+    </div>`;
+  view.querySelectorAll(".records [data-id]").forEach((el) => (el.onclick = () => showDetail(+el.dataset.id)));
+  if (distances.length && window.matchMedia("(min-width: 1280px)").matches) $("#side").innerHTML = `<div class="card muted">${esc(t("act.select"))}</div>`;
 }
 
 // ---------- settings ----------

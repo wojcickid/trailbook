@@ -304,3 +304,57 @@ def period(
         "prev_anchor": _shift(kind, start, -1).isoformat() if kind != "all" else None,
         "next_anchor": next_start.isoformat() if next_start and next_start <= today else None,
     }
+
+
+# --- running records by distance --------------------------------------------------------------
+
+# Whole runs whose measured distance falls in a range around the race distance (GPS is never exact,
+# and ultra courses are rarely exactly 50 or 100 km). Ranges do not overlap.
+RECORD_DISTANCES = (
+    ("5k", 5000, 4850, 5400),
+    ("10k", 10000, 9700, 10800),
+    ("half", 21097.5, 20600, 22500),
+    ("marathon", 42195, 41500, 44500),
+    ("50k", 50000, 48000, 56000),
+    ("100k", 100000, 95000, 115000),
+)
+
+
+def records(db: Database, today: date | None = None, top: int = 5) -> list[dict[str, Any]]:
+    """Per race distance: number of runs, best time (elapsed: what a race result is), best in the last
+    12 months, best per year and the top runs. Distances without any run are left out."""
+    today = today or date.today()
+    where, params = sports.sql_filter("run")
+    recent_from = (today - timedelta(days=RECENT_DAYS - 1)).isoformat()
+    out = []
+    for key, meters, low, high in RECORD_DISTANCES:
+        with db.connect() as conn:
+            runs = [
+                _with_group(dict(r))
+                for r in conn.execute(
+                    "SELECT id, name, sport_type, start_date_local, distance, moving_time, elapsed_time, "
+                    "elevation_gain, average_speed, average_heartrate, max_heartrate, source "
+                    f"FROM activities WHERE {where} AND distance >= ? AND distance < ? AND elapsed_time > 0 "
+                    "ORDER BY elapsed_time, start_date_local",
+                    (*params, low, high),
+                )
+            ]
+        if not runs:
+            continue
+        per_year: dict[str, dict[str, Any]] = {}
+        for run in runs:  # fastest first, so the first run of each year is that year's best
+            per_year.setdefault(run["start_date_local"][:4], run)
+        recent = [r for r in runs if r["start_date_local"] >= recent_from]
+        out.append(
+            {
+                "key": key,
+                "meters": meters,
+                "count": len(runs),
+                "best": runs[0],
+                "best_recent": recent[0] if recent else None,
+                "per_year": [per_year[y] for y in sorted(per_year, reverse=True)],
+                "top": runs[:top],
+                "last": max(runs, key=lambda r: r["start_date_local"]),
+            }
+        )
+    return out

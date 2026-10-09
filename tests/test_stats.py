@@ -210,3 +210,42 @@ def test_period_comparisons_ytd_mtd_and_full_periods(tmp_path):
     # running year (YTD): up to 9 October in both years
     year = stats.period(db, "run", "year", today=today)
     assert year["previous"]["count"] == year["previous_year"]["count"] == 5
+
+
+def test_records_by_distance(tmp_path):
+    db = Database(tmp_path / "t.db")
+
+    def run(i, day, meters, elapsed, moving=None, sport="Run"):
+        return {
+            "id": i,
+            "name": f"r{i}",
+            "sport_type": sport,
+            "start_date": f"{day}T07:00:00Z",
+            "start_date_local": f"{day}T09:00:00",
+            "distance": meters,
+            "moving_time": moving or elapsed,
+            "elapsed_time": elapsed,
+            "elevation_gain": 0,
+            "source": "demo",
+        }
+
+    db.upsert_activities(
+        [
+            run(1, "2024-05-04", 5030, 1500),  # 5k, 2024
+            run(2, "2025-05-03", 4990, 1380),  # 5k, fastest ever
+            run(3, "2026-05-02", 5100, 1450),  # 5k, best of the last 12 months
+            run(4, "2026-06-01", 5600, 1300),  # 5.6 km: outside the 5k range
+            run(5, "2026-03-01", 42700, 15000, 13800),  # marathon: elapsed counts, not moving time
+            run(6, "2026-03-08", 42300, 14000, 14000),
+            run(7, "2026-04-01", 106500, 52000),  # Bison-like 100k
+            run(8, "2026-04-02", 5000, 900, sport="Ride"),  # rides are not running records
+        ]
+    )
+    recs = {r["key"]: r for r in stats.records(db, today=date(2026, 10, 10))}
+    assert set(recs) == {"5k", "marathon", "100k"}  # distances without runs are left out
+    five = recs["5k"]
+    assert five["count"] == 3 and five["best"]["id"] == 2 and five["best_recent"]["id"] == 3
+    assert [r["id"] for r in five["per_year"]] == [3, 2, 1]
+    assert [r["id"] for r in five["top"]] == [2, 3, 1]
+    assert recs["marathon"]["best"]["id"] == 6  # 14000 s elapsed beats 15000 s elapsed (13800 moving)
+    assert recs["100k"]["count"] == 1

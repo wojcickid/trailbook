@@ -232,6 +232,10 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
             raise HTTPException(400, "anchor must be a date (YYYY-MM-DD)") from exc
         return stats.period(db, group, kind, day)
 
+    @app.get("/api/records")
+    def get_records() -> dict[str, Any]:
+        return {"distances": stats.records(db)}
+
     @app.get("/api/activities")
     def get_activities(
         offset: int = 0, limit: int = 50, sort: str = "date", order: str = "desc", group: str = sports.ALL

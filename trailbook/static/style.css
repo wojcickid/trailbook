@@ -41,7 +41,7 @@ h2 { font-size: 15px; font-weight: 600; color: var(--muted); }
 .grid { display: grid; gap: 12px; }
 /* grid items may shrink below their content (long activity names are cut with "…"), otherwise one long
    name widens the page and phones zoom out */
-.grid > *, .kpis > *, .hls > *, .acts-wrap > *, .pstats > * { min-width: 0; }
+.grid > *, .kpis > *, .hls > *, .acts-wrap > *, .pstats > *, .records > * { min-width: 0; }
 .kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 button.card { font: inherit; color: inherit; text-align: left; width: 100%; cursor: pointer; font-weight: normal; }
 button.card:hover { border-color: var(--accent); }
@@ -88,6 +88,22 @@ label { display: block; font-size: 14px; color: var(--muted); margin: 12px 0 4px
 @media (prefers-reduced-motion: reduce) { .in-right, .in-left { animation: none; } }
 #view { touch-action: pan-y pinch-zoom; }
 .chips { touch-action: pan-x pan-y; }
+
+/* running records */
+.records { display: grid; gap: 12px; }
+.rec h3 { margin: 0; }
+.rec-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+.rec .lbl { font-size: 13px; color: var(--muted); margin-top: 10px; }
+.rec-run { display: block; width: 100%; text-align: left; border: 0; padding: 4px 0; background: none; font-weight: normal; }
+.rec-run .t { display: block; font-size: 18px; font-weight: 700; }
+.rec-run.big .t { font-size: 28px; }
+.rec-run .m { display: block; font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.years { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.yr { display: flex; gap: 6px; padding: 5px 9px; font-size: 13px; font-weight: normal; border-radius: 8px; }
+.rec details { margin-top: 10px; }
+.rec summary { cursor: pointer; font-size: 14px; color: var(--accent); font-weight: 600; }
+ol.top { margin: 6px 0 0; padding-left: 22px; }
+ol.top button { display: flex; gap: 12px; width: 100%; border: 0; background: none; padding: 4px 0; font-weight: normal; text-align: left; }
 
 /* sport group chips */
 .chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; margin-bottom: 4px; scrollbar-width: none; }
@@ -149,6 +165,7 @@ table.acts { display: none; }
   .content { margin-left: 220px; padding: 28px 32px; }
   .kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .pstats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .records { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
   .hls { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .period-head h1 { flex: none; min-width: 300px; text-align: left; }
   .dash { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; }

@@ -131,5 +131,21 @@
   "cmp.vs": "vs",
   "cmp.full_week": "full week",
   "cmp.full_month": "full month",
-  "cmp.full_year": "full year"
+  "cmp.full_year": "full year",
+  "nav.records": "Records",
+  "rec.title": "Running records",
+  "rec.note": "Whole runs of each distance (with a GPS margin); times are elapsed time, as in a race result.",
+  "rec.5k": "5 km",
+  "rec.10k": "10 km",
+  "rec.half": "Half marathon",
+  "rec.marathon": "Marathon",
+  "rec.50k": "50 km",
+  "rec.100k": "100 km",
+  "rec.best": "Personal best",
+  "rec.recent": "Best in the last 12 months",
+  "rec.per_year": "Best per year",
+  "rec.top": "Fastest {n}",
+  "rec.moving": "moving {time}",
+  "rec.empty": "No runs of these distances yet.",
+  "rec.last": "Last: {date}"
 }
