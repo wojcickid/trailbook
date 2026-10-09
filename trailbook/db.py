@@ -1,0 +1,121 @@
+"""SQLite storage: settings (key/value JSON) and activities."""
+
+import json
+import sqlite3
+from collections.abc import Iterable
+from pathlib import Path
+from typing import Any
+
+SCHEMA_VERSION = 1
+
+ACTIVITY_COLUMNS = (
+    "id",
+    "name",
+    "sport_type",
+    "start_date",
+    "start_date_local",
+    "distance",
+    "moving_time",
+    "elapsed_time",
+    "elevation_gain",
+    "average_speed",
+    "average_heartrate",
+    "max_heartrate",
+    "summary_polyline",
+    "gear_id",
+    "source",
+    "raw",
+)
+
+
+class Database:
+    def __init__(self, path: Path):
+        self.path = path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self._migrate()
+
+    def connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(self.path, timeout=10)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL")
+        return conn
+
+    def _migrate(self) -> None:
+        with self.connect() as conn:
+            version = conn.execute("PRAGMA user_version").fetchone()[0]
+            if version < 1:
+                conn.executescript(
+                    """
+                    CREATE TABLE IF NOT EXISTS settings (
+                        key   TEXT PRIMARY KEY,
+                        value TEXT NOT NULL
+                    );
+                    CREATE TABLE IF NOT EXISTS activities (
+                        id                INTEGER PRIMARY KEY,
+                        name              TEXT NOT NULL,
+                        sport_type        TEXT NOT NULL,
+                        start_date        TEXT NOT NULL,   -- UTC, ISO 8601
+                        start_date_local  TEXT NOT NULL,   -- athlete's local time, no offset
+                        distance          REAL NOT NULL,   -- metres
+                        moving_time       INTEGER NOT NULL, -- seconds
+                        elapsed_time      INTEGER NOT NULL, -- seconds
+                        elevation_gain    REAL NOT NULL,   -- metres
+                        average_speed     REAL,            -- m/s
+                        average_heartrate REAL,
+                        max_heartrate     REAL,
+                        summary_polyline  TEXT,
+                        gear_id           TEXT,
+                        source            TEXT NOT NULL,   -- 'strava' or 'demo'
+                        raw               TEXT             -- original API payload, for future features
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_activities_start ON activities(start_date_local);
+                    """
+                )
+            conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+
+    # --- settings -----------------------------------------------------------------------------
+
+    def get(self, key: str, default: Any = None) -> Any:
+        with self.connect() as conn:
+            row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+        return json.loads(row["value"]) if row else default
+
+    def set(self, key: str, value: Any) -> None:
+        with self.connect() as conn:
+            conn.execute(
+                "INSERT INTO settings (key, value) VALUES (?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (key, json.dumps(value)),
+            )
+
+    def delete(self, *keys: str) -> None:
+        with self.connect() as conn:
+            conn.executemany("DELETE FROM settings WHERE key = ?", [(k,) for k in keys])
+
+    # --- activities ---------------------------------------------------------------------------
+
+    def upsert_activities(self, activities: Iterable[dict[str, Any]]) -> int:
+        rows = [tuple(a.get(c) for c in ACTIVITY_COLUMNS) for a in activities]
+        if not rows:
+            return 0
+        placeholders = ", ".join("?" * len(ACTIVITY_COLUMNS))
+        updates = ", ".join(f"{c} = excluded.{c}" for c in ACTIVITY_COLUMNS if c != "id")
+        with self.connect() as conn:
+            conn.executemany(
+                f"INSERT INTO activities ({', '.join(ACTIVITY_COLUMNS)}) VALUES ({placeholders}) "
+                f"ON CONFLICT(id) DO UPDATE SET {updates}",
+                rows,
+            )
+        return len(rows)
+
+    def clear_activities(self) -> None:
+        with self.connect() as conn:
+            conn.execute("DELETE FROM activities")
+
+    def activity_count(self) -> int:
+        with self.connect() as conn:
+            return conn.execute("SELECT COUNT(*) FROM activities").fetchone()[0]
+
+    def latest_start(self) -> str | None:
+        with self.connect() as conn:
+            return conn.execute("SELECT MAX(start_date) FROM activities").fetchone()[0]
