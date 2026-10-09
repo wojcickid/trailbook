@@ -6,6 +6,17 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-10-09
+
+### Changed
+- Comparisons say what they compare with: dashboard tiles show “WTD / MTD / YTD vs 2025”; period
+  summaries show “MTD vs Sep 2026” for a running period and “vs 2024 (full year)” for a finished one.
+
+### Fixed
+- Period summaries compared a finished period with the same number of days of the previous one instead
+  of the whole previous period: a finished March was compared with February plus 1–3 March, and 2025 with
+  2024 without 31 December (leap year). Running periods (week, month and year to date) are unchanged.
+
 ## [0.3.1] - 2026-10-09
 
 ### Fixed
@@ -57,7 +68,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - Demo mode with generated, made-up activities.
 - Docker image and Compose file.
 
-[Unreleased]: https://github.com/wojcickid/trailbook/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/wojcickid/trailbook/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/wojcickid/trailbook/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/wojcickid/trailbook/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/wojcickid/trailbook/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/wojcickid/trailbook/compare/v0.1.0...v0.2.0
