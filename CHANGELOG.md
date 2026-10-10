@@ -6,6 +6,43 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-10-10
+
+### Added
+- Activity calendar on the dashboard: the last 53 weeks as coloured days (levels by quartiles of the
+  active days) for the selected sport group; hover for the day's total, click to open that week. On
+  phones it scrolls sideways and starts at the latest weeks.
+- Year in review (from the calendar or the year summary, `#year/2025`): totals with the comparison to the
+  previous year (to the same day while the year runs), Everest and Earth equivalents, active days, longest
+  streak of days, sports, time per month, activities per weekday, time of day, the longest, longest-by-time
+  and highest activities, the best results on the record distances with personal bests marked, and the
+  calendar of the year. Arrows and swipe move between years. "All time" (`#year/all`) shows the same for
+  the whole history, with time per year and the personal bests with the number of runs.
+- Chart bars lead one level down: months of a year review or year summary open that month, years of the
+  all-time views open that year, days of a month summary open their week. The whole column is clickable.
+- Heatmap: all routes on one map (Leaflet, OpenStreetMap tiles by default), translucent lines so often
+  used paths stand out, filters by sport group and year, click a route for its details.
+- A small map of the route in the activity details.
+- Routes are read from the activity files of the imported Strava archive (GPX, TCX, FIT, also gzipped),
+  simplified and stored as encoded polylines. This runs in the background with progress shown in the
+  banner, resumes after a restart and skips routes already stored. FIT files are read with a small
+  reader that only takes positions (about 100 times faster than full decoding; `fitdecode` remains the
+  fallback): an archive with 3,000 activities is processed in about 20 seconds.
+- The map opens where most activities start, and line opacity adapts to the number of routes so that
+  often used paths stand out.
+- Map styles: grey (default – routes stand out best), light, dark and terrain (OpenTopoMap); the choice is
+  remembered in the browser and also used for the route map in the details.
+- Full screen button for the map (with its filters); falls back to filling the browser window where the
+  browser has no full screen for elements.
+- A picked route shows its details in a card floating over the map (a sheet from the bottom on phones);
+  the map keeps its size, moves only if the route is hidden under the card, and a click on empty map
+  closes the card.
+- `TRAILBOOK_MAP_TILES` and `TRAILBOOK_MAP_ATTRIBUTION` to use another tile provider.
+- Demo data includes made-up routes.
+
+### Fixed
+- Re-importing the archive CSV no longer erases stored routes.
+
 ## [0.4.0] - 2026-10-10
 
 ### Added
@@ -93,7 +130,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - Demo mode with generated, made-up activities.
 - Docker image and Compose file.
 
-[Unreleased]: https://github.com/wojcickid/trailbook/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/wojcickid/trailbook/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/wojcickid/trailbook/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/wojcickid/trailbook/compare/v0.3.4...v0.4.0
 [0.3.4]: https://github.com/wojcickid/trailbook/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/wojcickid/trailbook/compare/v0.3.2...v0.3.3
