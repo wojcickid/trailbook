@@ -15,6 +15,10 @@ class Config:
     public_url: str | None
     sync_interval: int
     demo: bool
+    map_tiles: str = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+    map_attribution: str = (
+        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+    )
 
     @property
     def db_path(self) -> Path:
@@ -28,4 +32,6 @@ class Config:
             public_url=public_url,
             sync_interval=max(300, int(os.environ.get("TRAILBOOK_SYNC_INTERVAL", "3600"))),
             demo=_flag("TRAILBOOK_DEMO"),
+            map_tiles=os.environ.get("TRAILBOOK_MAP_TILES", "").strip() or cls.map_tiles,
+            map_attribution=os.environ.get("TRAILBOOK_MAP_ATTRIBUTION", "").strip() or cls.map_attribution,
         )

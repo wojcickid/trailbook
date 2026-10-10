@@ -3,11 +3,15 @@
 Contains no real data. The same seed and end date always give the same activities.
 """
 
+import math
 import random
 from datetime import date, datetime, timedelta
 from typing import Any
 
+from . import tracks
+
 DEMO_ID_BASE = 9_000_000_000  # far from real Strava IDs, which are the same 64-bit space
+HOME = (50.0614, 19.9366)  # where the made-up routes start; any place would do
 
 
 def _activity(
@@ -112,4 +116,41 @@ def generate(end: date | None = None, days: int = 900, seed: int = 42) -> list[d
                     112 if hike else 98,
                 )
             )
+    _add_routes(out, random.Random(seed + 1))
     return out
+
+
+def _route(rnd: random.Random, km: float, heading: float, loop: bool) -> list[tuple[float, float]]:
+    """A wobbly loop (or out-and-back) of about ``km`` starting near HOME."""
+    lat0, lon0 = HOME[0] + rnd.gauss(0, 0.002), HOME[1] + rnd.gauss(0, 0.003)
+    k_lat, k_lon = 1 / 110.54, 1 / (111.32 * math.cos(math.radians(lat0)))  # degrees per km
+    steps = max(20, int(km * 20))  # a point every ~50 m
+    points = []
+    if loop:
+        radius = km / (2 * math.pi)
+        cx, cy = math.cos(heading) * radius, math.sin(heading) * radius
+        for i in range(steps + 1):
+            a = heading + math.pi + 2 * math.pi * i / steps
+            r = radius * (1 + 0.15 * math.sin(3 * a) + rnd.uniform(-0.01, 0.01))
+            points.append((lat0 + (cy + math.sin(a) * r) * k_lat, lon0 + (cx + math.cos(a) * r) * k_lon))
+    else:
+        half = steps // 2
+        out = []
+        for i in range(half + 1):
+            d = km / 2 * i / half
+            h = heading + 0.4 * math.sin(d / 3)
+            out.append((lat0 + math.sin(h) * d * k_lat, lon0 + math.cos(h) * d * k_lon))
+        points = out + out[::-1]
+    return points
+
+
+def _add_routes(activities: list[dict[str, Any]], rnd: random.Random) -> None:
+    # a handful of favourite directions, so routes overlap the way real ones do
+    favourites = [rnd.uniform(0, 2 * math.pi) for _ in range(6)]
+    for a in activities:
+        if a["sport_type"] in ("Swim", "WeightTraining") or not a["distance"]:
+            continue
+        km = a["distance"] / 1000
+        heading = rnd.choice(favourites) + rnd.gauss(0, 0.25)
+        loop = km < 25 and rnd.random() < 0.8
+        a["summary_polyline"] = tracks.encode(tracks.simplify(_route(rnd, min(km, 60), heading, loop)))

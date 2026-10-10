@@ -358,3 +358,204 @@ def records(db: Database, today: date | None = None, top: int = 5) -> list[dict[
             }
         )
     return out
+
+
+# --- heatmap ----------------------------------------------------------------------------------
+
+
+def heatmap(db: Database, group: str = sports.ALL, year: int | None = None) -> dict[str, Any]:
+    """Encoded routes for the map, filtered by sport group and year, with the choices that have routes."""
+    where, params = sports.sql_filter(group if group in sports.NAMES else sports.ALL)
+    sql = (
+        f"SELECT id, sport_type, summary_polyline FROM activities WHERE {where} "
+        "AND summary_polyline IS NOT NULL AND summary_polyline != ''"
+    )
+    args: list[Any] = list(params)
+    if year:
+        sql += " AND start_date_local >= ? AND start_date_local < ?"
+        args += [f"{year}-01-01", f"{year + 1}-01-01"]
+    with db.connect() as conn:
+        rows = conn.execute(sql + " ORDER BY start_date_local", args).fetchall()
+        mapped = conn.execute(
+            "SELECT sport_type, substr(start_date_local, 1, 4) AS y, COUNT(*) AS n FROM activities "
+            "WHERE summary_polyline IS NOT NULL AND summary_polyline != '' GROUP BY sport_type, y"
+        ).fetchall()
+    groups: dict[str, int] = {}
+    years: set[int] = set()
+    for r in mapped:
+        g = sports.group_of(r["sport_type"])
+        groups[g] = groups.get(g, 0) + r["n"]
+        years.add(int(r["y"]))
+    return {
+        "routes": [
+            {"id": r["id"], "g": sports.group_of(r["sport_type"]), "p": r["summary_polyline"]} for r in rows
+        ],
+        "groups": {g: groups[g] for g in sports.GROUPS if g in groups},
+        "years": sorted(years, reverse=True),
+    }
+
+
+def activity(db: Database, activity_id: int) -> dict[str, Any] | None:
+    with db.connect() as conn:
+        row = conn.execute(
+            "SELECT id, name, sport_type, start_date_local, distance, moving_time, elapsed_time, "
+            "elevation_gain, average_speed, average_heartrate, max_heartrate, source, summary_polyline "
+            "FROM activities WHERE id = ?",
+            (activity_id,),
+        ).fetchone()
+    return _with_group(dict(row)) if row else None
+
+
+# --- activity calendar -------------------------------------------------------------------------
+
+
+def calendar(db: Database, group: str, start: date, end: date) -> dict[str, Any]:
+    """Per day in [start, end]: distance, moving time and number of activities of the group."""
+    group = group if group in sports.NAMES else sports.ALL
+    where, params = sports.sql_filter(group)
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT substr(start_date_local, 1, 10) AS day, COUNT(*) AS n, COALESCE(SUM(distance), 0) AS d, "
+            "COALESCE(SUM(moving_time), 0) AS t FROM activities "
+            f"WHERE {where} AND start_date_local >= ? AND start_date_local < ? GROUP BY day",
+            (*params, start.isoformat(), (end + timedelta(days=1)).isoformat()),
+        ).fetchall()
+    return {
+        "group": group,
+        "measure": "distance" if group in sports.DISTANCE_GROUPS else "time",
+        "start": start.isoformat(),
+        "end": end.isoformat(),
+        "days": {r["day"]: {"n": r["n"], "d": r["d"], "t": r["t"]} for r in rows},
+    }
+
+
+# --- year in review ----------------------------------------------------------------------------
+
+EVEREST_M = 8848.86
+EARTH_KM = 40075
+
+
+def year_review(db: Database, year: int | None, today: date | None = None) -> dict[str, Any]:
+    """Everything about one year – or, with ``year=None``, the whole history – all sports together:
+    totals, sports, rhythm, highlights and best results."""
+    today = today or date.today()
+    if year is None:
+        with db.connect() as conn:
+            first = conn.execute("SELECT MIN(start_date_local) FROM activities").fetchone()[0]
+        start, end = (date.fromisoformat(first[:10]) if first else today), today
+    else:
+        start, end = date(year, 1, 1), date(year, 12, 31)
+    upto = min(end, today)
+    with db.connect() as conn:
+        rows = [
+            _with_group(dict(r))
+            for r in conn.execute(
+                "SELECT id, name, sport_type, start_date_local, distance, moving_time, elapsed_time, "
+                "elevation_gain, average_speed, average_heartrate, max_heartrate, source FROM activities "
+                "WHERE start_date_local >= ? AND start_date_local < ? ORDER BY start_date_local",
+                (start.isoformat(), (upto + timedelta(days=1)).isoformat()),  # a running year: up to today
+            )
+        ]
+        years = [
+            int(r[0])
+            for r in conn.execute(
+                "SELECT DISTINCT substr(start_date_local, 1, 4) FROM activities ORDER BY 1 DESC"
+            )
+        ]
+
+    def totals(items: list[dict[str, Any]]) -> dict[str, Any]:
+        return {
+            "count": len(items),
+            "distance": sum(a["distance"] for a in items),
+            "moving_time": sum(a["moving_time"] for a in items),
+            "elevation_gain": sum(a["elevation_gain"] for a in items),
+        }
+
+    by_group = {g: totals([a for a in rows if a["group"] == g]) for g in sports.GROUPS}
+    days = sorted({a["start_date_local"][:10] for a in rows})
+    streak = best_streak = 0
+    previous_day: date | None = None
+    for iso in days:
+        day = date.fromisoformat(iso)
+        streak = streak + 1 if previous_day and day - previous_day == timedelta(days=1) else 1
+        best_streak, previous_day = max(best_streak, streak), day
+    months = [totals([a for a in rows if int(a["start_date_local"][5:7]) == m]) for m in range(1, 13)]
+    # for the whole history the rhythm over time is per year instead of per month
+    per_year = (
+        [
+            {"year": y, **totals([a for a in rows if a["start_date_local"][:4] == str(y)])}
+            for y in range(start.year, upto.year + 1)
+        ]
+        if year is None
+        else []
+    )
+    weekdays = [0] * 7
+    parts = {"morning": 0, "afternoon": 0, "evening": 0, "night": 0}
+    for a in rows:
+        weekdays[date.fromisoformat(a["start_date_local"][:10]).weekday()] += 1
+        hour = int(a["start_date_local"][11:13])
+        parts[
+            "morning"
+            if 5 <= hour < 12
+            else "afternoon"
+            if 12 <= hour < 18
+            else "evening"
+            if 18 <= hour < 23
+            else "night"
+        ] += 1
+    moving = [a for a in rows if a["distance"]]
+    # best result of the year on each record distance, marked when it is also the all-time best
+    year_records = []
+    for rec in records(db, today):
+        best_this_year = (
+            rec["best"]
+            if year is None
+            else next((r for r in rec["per_year"] if r["start_date_local"][:4] == str(year)), None)
+        )
+        if best_this_year:
+            year_records.append(
+                {
+                    "key": rec["key"],
+                    "run": best_this_year,
+                    "count": rec["count"],
+                    "personal_best": best_this_year["id"] == rec["best"]["id"],
+                }
+            )
+    total = totals(rows)
+    # the previous year up to the same day while this year is still running (nothing for all time)
+    prev_upto = _year_ago(upto)
+    with db.connect() as conn:
+        prev = (
+            None
+            if year is None
+            else conn.execute(
+                "SELECT COUNT(*) AS count, COALESCE(SUM(distance), 0) AS distance, "
+                "COALESCE(SUM(moving_time), 0) AS moving_time, "
+                "COALESCE(SUM(elevation_gain), 0) AS elevation_gain "
+                "FROM activities WHERE start_date_local >= ? AND start_date_local < ?",
+                (date(year - 1, 1, 1).isoformat(), (prev_upto + timedelta(days=1)).isoformat()),
+            ).fetchone()
+        )
+    return {
+        "year": year,
+        "years": years,
+        "start": start.isoformat(),
+        "running": year is not None and upto < end,
+        "upto": upto.isoformat(),
+        "total": total,
+        "previous": dict(prev) if prev else None,
+        "everest": total["elevation_gain"] / EVEREST_M,
+        "earth": total["distance"] / 1000 / EARTH_KM,
+        "active_days": len(days),
+        "days_in_period": (upto - start).days + 1,
+        "best_streak": best_streak,
+        "by_group": {g: v for g, v in by_group.items() if v["count"]},
+        "months": months,
+        "per_year": per_year,
+        "weekdays": weekdays,
+        "parts_of_day": parts,
+        "longest": max(moving, key=lambda a: a["distance"]) if moving else None,
+        "longest_time": max(rows, key=lambda a: a["moving_time"]) if rows else None,
+        "highest": max(moving, key=lambda a: a["elevation_gain"]) if moving else None,
+        "records": year_records,
+    }

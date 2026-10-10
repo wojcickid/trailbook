@@ -197,3 +197,42 @@ def test_records_endpoint(client):
     distances = client.get("/api/records").json()["distances"]
     assert distances and distances[0]["key"] == "5k" and distances[0]["count"] > 0
     assert all(d["best"]["group"] == "run" for d in distances)
+
+
+def test_heatmap_and_activity_endpoints(client):
+    client.post("/api/setup/demo")
+    data = client.get("/api/heatmap").json()
+    assert data["routes"] and set(data["groups"]) <= {"run", "walk", "ride"}  # no routes for swims/workouts
+    assert all(r["p"] for r in data["routes"])
+    runs = client.get("/api/heatmap?group=run").json()["routes"]
+    assert runs and {r["g"] for r in runs} == {"run"} and len(runs) == data["groups"]["run"]
+    year = data["years"][0]
+    assert len(client.get(f"/api/heatmap?year={year}").json()["routes"]) < len(data["routes"])
+    one = client.get(f"/api/activity/{runs[0]['id']}").json()
+    assert one["summary_polyline"] == runs[0]["p"] and one["group"] == "run"
+    assert client.get("/api/activity/1").status_code == 404
+    status = client.get("/api/status").json()
+    assert status["map"]["tiles"].startswith("https://") and status["tracks"]["running"] is False
+
+
+def test_reset_discards_a_pending_route_import(client):
+    importer = client.app.state.importer
+    importer.zip_path.write_bytes(b"PK")
+    importer.list_path.write_text("{}")
+    client.post("/api/reset")
+    assert not importer.zip_path.exists() and not importer.list_path.exists()
+
+
+def test_calendar_and_year_endpoints(client):
+    from datetime import date
+
+    client.post("/api/setup/demo")
+    cal = client.get("/api/calendar?group=run").json()
+    assert cal["days"] and date.fromisoformat(cal["start"]).weekday() == 0  # starts on a Monday
+    assert client.get("/api/calendar?start=2026-02-01&end=2026-01-01").status_code == 400
+    year = date.today().year
+    y = client.get(f"/api/year/{year}").json()
+    assert y["year"] == year and y["running"] and y["total"]["count"] > 0
+    assert client.get(f"/api/year/{year + 1}").status_code == 404
+    assert client.get("/api/year/all").json()["year"] is None
+    assert client.get("/api/year/nonsense").status_code == 404

@@ -4,8 +4,9 @@ import logging
 import secrets
 import tempfile
 import time
+import zipfile
 from contextlib import asynccontextmanager
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -13,6 +14,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -22,6 +24,7 @@ from .config import Config
 from .db import Database
 from .strava import StravaClient, StravaError
 from .sync import Syncer
+from .trackimport import TrackImporter
 
 STATIC = Path(__file__).parent / "static"
 LANGUAGES = ("en", "pl")
@@ -36,6 +39,7 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
     config = config or Config.from_env()
     db = Database(config.db_path)
     syncer = Syncer(db, config.sync_interval, client_factory)
+    importer = TrackImporter(db, config.data_dir)
 
     if config.demo and db.get("mode") is None:
         _enter_demo(db)
@@ -43,11 +47,14 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         syncer.start()
+        importer.resume()  # a route import interrupted by a restart continues
         yield
         syncer.stop()
+        importer.stop()
 
     app = FastAPI(title="Trailbook", version=__version__, lifespan=lifespan, docs_url=None, redoc_url=None)
-    app.state.db, app.state.syncer, app.state.config = db, syncer, config
+    app.add_middleware(GZipMiddleware, minimum_size=2000)  # the heatmap sends thousands of routes
+    app.state.db, app.state.syncer, app.state.config, app.state.importer = db, syncer, config, importer
 
     def redirect_uri(request: Request) -> str:
         base = config.public_url or str(request.base_url).rstrip("/")
@@ -80,7 +87,9 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
             "athlete": db.get("athlete"),
             "last_import": db.get("last_import"),
             "activities": db.activity_count(),
+            "map": {"tiles": config.map_tiles, "attribution": config.map_attribution},
             "sync": syncer.status(),
+            "tracks": importer.status(),
         }
 
     class SettingsIn(BaseModel):
@@ -176,22 +185,30 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
         except (ZoneInfoNotFoundError, ValueError) as exc:
             raise HTTPException(400, {"code": "timezone"}) from exc
         size = 0
-        with tempfile.NamedTemporaryFile(dir=config.data_dir, prefix="upload-", suffix=".tmp") as tmp:
-            async for chunk in request.stream():
-                size += len(chunk)
-                if size > MAX_UPLOAD:
-                    raise HTTPException(413, {"code": "too_large"})
-                tmp.write(chunk)
-            tmp.flush()
+        fd, tmp_name = tempfile.mkstemp(dir=config.data_dir, prefix="upload-", suffix=".tmp")
+        upload = Path(tmp_name)
+        try:
+            with open(fd, "wb") as tmp:
+                async for chunk in request.stream():
+                    size += len(chunk)
+                    if size > MAX_UPLOAD:
+                        raise HTTPException(413, {"code": "too_large"})
+                    tmp.write(chunk)
             if not size:
                 raise HTTPException(400, {"code": "empty"})
             try:
-                rows = await run_in_threadpool(archive.read_file, Path(tmp.name), zone)
+                rows = await run_in_threadpool(archive.read_file, upload, zone)
             except archive.ArchiveError as exc:
                 raise HTTPException(422, {"code": exc.code, "detail": exc.detail}) from exc
-        if db.get("mode") == "demo":
-            db.clear_activities()
-        db.upsert_activities(rows)
+            if db.get("mode") == "demo":
+                db.clear_activities()
+            db.upsert_activities(rows)
+            # route files are read in the background; the ZIP is kept until that is done
+            files = {r["id"]: r["_file"] for r in rows if r.get("_file")}
+            if files and zipfile.is_zipfile(upload):
+                importer.queue(upload, files)
+        finally:
+            upload.unlink(missing_ok=True)
         if db.get("mode") != "strava":
             db.set("mode", "archive")
         db.set("last_import", {"at": time.time(), "count": len(rows), "file": name[:200]})
@@ -207,6 +224,7 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
     @app.post("/api/reset")
     def reset() -> dict[str, bool]:
         """Disconnect Strava (revoking access), leave demo, delete all activities and credentials."""
+        importer.discard()
         client, token = syncer.client(), db.get("strava_token")
         if client and token:
             try:
@@ -231,6 +249,40 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
         except ValueError as exc:
             raise HTTPException(400, "anchor must be a date (YYYY-MM-DD)") from exc
         return stats.period(db, group, kind, day)
+
+    @app.get("/api/calendar")
+    def get_calendar(
+        group: str = sports.ALL, start: str | None = None, end: str | None = None
+    ) -> dict[str, Any]:
+        """Days of a range (default: the last 53 weeks, starting on a Monday)."""
+        try:
+            last = date.fromisoformat(end) if end else date.today()
+            first = date.fromisoformat(start) if start else last - timedelta(days=last.weekday() + 52 * 7)
+        except ValueError as exc:
+            raise HTTPException(400, "dates must be YYYY-MM-DD") from exc
+        if not first <= last or (last - first).days > 800:
+            raise HTTPException(400, "invalid range")
+        return stats.calendar(db, group, first, last)
+
+    @app.get("/api/year/{year}")
+    def get_year(year: str) -> dict[str, Any]:
+        """A calendar year (e.g. 2025) or ``all`` for the whole history."""
+        if year == "all":
+            return stats.year_review(db, None)
+        if not year.isdigit() or not 1970 <= int(year) <= date.today().year:
+            raise HTTPException(404, "no such year")
+        return stats.year_review(db, int(year))
+
+    @app.get("/api/heatmap")
+    def get_heatmap(group: str = sports.ALL, year: int | None = None) -> dict[str, Any]:
+        return stats.heatmap(db, group, year)
+
+    @app.get("/api/activity/{activity_id}")
+    def get_activity(activity_id: int) -> dict[str, Any]:
+        found = stats.activity(db, activity_id)
+        if not found:
+            raise HTTPException(404, "no such activity")
+        return found
 
     @app.get("/api/records")
     def get_records() -> dict[str, Any]:

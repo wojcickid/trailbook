@@ -237,7 +237,7 @@ def test_records_by_distance(tmp_path):
             run(4, "2026-06-01", 5600, 1300),  # 5.6 km: outside the 5k range
             run(5, "2026-03-01", 42700, 15000, 13800),  # marathon: elapsed counts, not moving time
             run(6, "2026-03-08", 42300, 14000, 14000),
-            run(7, "2026-04-01", 106500, 52000),  # Bison-like 100k
+            run(7, "2026-04-01", 106500, 52000),  # an ultra a bit longer than 100 km
             run(8, "2026-04-02", 5000, 900, sport="Ride"),  # rides are not running records
         ]
     )
@@ -249,3 +249,82 @@ def test_records_by_distance(tmp_path):
     assert [r["id"] for r in five["top"]] == [2, 3, 1]
     assert recs["marathon"]["best"]["id"] == 6  # 14000 s elapsed beats 15000 s elapsed (13800 moving)
     assert recs["100k"]["count"] == 1
+
+
+def test_calendar_days(tmp_path):
+    db = Database(tmp_path / "t.db")
+
+    def act(i, sport, day, meters, seconds):
+        return {
+            "id": i,
+            "name": "a",
+            "sport_type": sport,
+            "start_date": f"{day}T07:00:00Z",
+            "start_date_local": f"{day}T09:00:00",
+            "distance": meters,
+            "moving_time": seconds,
+            "elapsed_time": seconds,
+            "elevation_gain": 0,
+            "source": "demo",
+        }
+
+    db.upsert_activities(
+        [
+            act(1, "Run", "2026-03-02", 5000, 1500),
+            act(2, "Run", "2026-03-02", 3000, 900),
+            act(3, "Ride", "2026-03-03", 20000, 3600),
+            act(4, "Run", "2026-02-28", 4000, 1200),
+        ]
+    )
+    cal = stats.calendar(db, "run", date(2026, 3, 1), date(2026, 3, 31))
+    assert cal["days"] == {"2026-03-02": {"n": 2, "d": 8000, "t": 2400}}  # rides and February left out
+    assert stats.calendar(db, "all", date(2026, 3, 1), date(2026, 3, 31))["measure"] == "time"
+
+
+def test_year_review(tmp_path):
+    db = Database(tmp_path / "t.db")
+
+    def act(i, sport, when, meters, seconds, elev=0):
+        return {
+            "id": i,
+            "name": f"a{i}",
+            "sport_type": sport,
+            "start_date": f"{when}Z",
+            "start_date_local": when,
+            "distance": meters,
+            "moving_time": seconds,
+            "elapsed_time": seconds,
+            "elevation_gain": elev,
+            "source": "demo",
+        }
+
+    db.upsert_activities(
+        [
+            act(1, "Run", "2025-03-01T08:00:00", 5000, 1400),  # Saturday morning, 5k PB
+            act(2, "Run", "2025-03-02T19:00:00", 21300, 7000, 300),  # Sunday evening
+            act(3, "Run", "2025-03-03T13:00:00", 10000, 3000),  # Monday afternoon: 3 days in a row
+            act(4, "Walk", "2025-07-05T08:30:00", 4000, 3000, 50),
+            act(5, "WeightTraining", "2025-07-07T18:00:00", 0, 3600),
+            act(6, "Run", "2024-05-04T09:00:00", 5000, 1500),  # 2024: slower 5k, previous year
+        ]
+    )
+    y = stats.year_review(db, 2025, today=date(2026, 1, 10))
+    assert y["total"]["count"] == 5 and y["previous"]["count"] == 1 and y["running"] is False
+    assert y["active_days"] == 5 and y["best_streak"] == 3 and y["days_in_period"] == 365
+    assert set(y["by_group"]) == {"run", "walk", "other"} and y["by_group"]["run"]["count"] == 3
+    assert y["months"][2]["count"] == 3 and y["weekdays"][5] == 2  # March; Saturdays
+    assert y["parts_of_day"] == {"morning": 2, "afternoon": 1, "evening": 2, "night": 0}
+    assert y["longest"]["id"] == 2 and y["longest_time"]["id"] == 2 and y["highest"]["id"] == 2
+    recs = {r["key"]: r for r in y["records"]}
+    assert recs["5k"]["personal_best"] is True and recs["half"]["run"]["id"] == 2
+    assert y["years"] == [2025, 2024]
+    everything = stats.year_review(db, None, today=date(2026, 1, 10))  # the whole history
+    assert everything["total"]["count"] == 6 and everything["previous"] is None
+    assert everything["start"] == "2024-05-04" and [x["year"] for x in everything["per_year"]] == [
+        2024,
+        2025,
+        2026,
+    ]
+    assert all(r["personal_best"] for r in everything["records"]) and everything["records"][0]["count"] == 2
+    running = stats.year_review(db, 2025, today=date(2025, 3, 2))  # still running: to the same day
+    assert running["running"] and running["total"]["count"] == 2 and running["days_in_period"] == 61

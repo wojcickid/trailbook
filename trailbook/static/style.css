@@ -105,6 +105,66 @@ label { display: block; font-size: 14px; color: var(--muted); margin: 12px 0 4px
 ol.top { margin: 6px 0 0; padding-left: 22px; }
 ol.top button { display: flex; gap: 12px; width: 100%; border: 0; background: none; padding: 4px 0; font-weight: normal; text-align: left; }
 
+/* map */
+.map-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.map-bar h1 { margin: 0; }
+.map-bar select { width: auto; padding: 7px 10px; }
+#mapChips .chips { margin-bottom: 10px; }
+.map-card { padding: 0; overflow: hidden; }
+#heatmap { height: 420px; } /* set to the free screen height by fitMapHeight() */
+.detail-map { height: 220px; border-radius: 12px; margin: 4px 0 14px; overflow: hidden; }
+.leaflet-container { font: inherit; background: var(--bg); }
+/* details of a picked route: a card floating over the map (desktop) or a sheet from the bottom (phone),
+   so the map keeps its size and the route stays visible */
+.map-card { position: relative; }
+.map-side { position: absolute; z-index: 1100; top: 12px; right: 12px; width: min(360px, calc(100% - 24px));
+  max-height: calc(100% - 24px); overflow-y: auto; border-radius: var(--radius); box-shadow: 0 6px 24px rgba(0, 0, 0, .25); }
+.map-side:empty { display: none; }
+.map-side .detail { position: static !important; inset: auto !important; width: auto !important; margin: 0;
+  border: 0; padding: 14px 16px; background: var(--card) !important; }
+.map-side .detail .close { display: inline-block !important; }
+@media (max-width: 899px) {
+  .map-side { top: auto; bottom: 0; left: 0; right: 0; width: auto; max-height: 55%; border-radius: var(--radius) var(--radius) 0 0; }
+}
+.map-full-btn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 10px; margin-left: auto; }
+/* full screen (Fullscreen API) or, where unavailable, the whole browser window */
+.map-section:fullscreen { background: var(--bg); padding: 12px; overflow: auto; }
+.map-section.map-window { position: fixed; inset: 0; z-index: 30; background: var(--bg); padding: 12px; overflow: auto; }
+@media (max-width: 899px) { .map-full-btn span { display: none; } }
+
+/* activity calendar */
+.cal-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.cal-head a { font-size: 14px; font-weight: 600; text-decoration: none; }
+.cal-scroll { overflow-x: auto; padding-bottom: 4px; }
+svg.cal { display: block; }
+svg.cal text { font-size: 10px; fill: var(--muted); }
+svg.cal rect { cursor: pointer; }
+.cal .l0, .cal-legend .l0 { fill: var(--line); background: var(--line); }
+.cal .l1, .cal-legend .l1 { fill: color-mix(in srgb, var(--accent) 30%, var(--card)); background: color-mix(in srgb, var(--accent) 30%, var(--card)); }
+.cal .l2, .cal-legend .l2 { fill: color-mix(in srgb, var(--accent) 55%, var(--card)); background: color-mix(in srgb, var(--accent) 55%, var(--card)); }
+.cal .l3, .cal-legend .l3 { fill: color-mix(in srgb, var(--accent) 78%, var(--card)); background: color-mix(in srgb, var(--accent) 78%, var(--card)); }
+.cal .l4, .cal-legend .l4 { fill: var(--accent); background: var(--accent); }
+.cal-legend { display: flex; align-items: center; gap: 4px; justify-content: flex-end; font-size: 12px; color: var(--muted); margin-top: 6px; }
+.cal-legend i { width: 11px; height: 11px; border-radius: 2px; display: inline-block; }
+
+/* year in review */
+.sports { display: grid; gap: 10px; }
+.sport { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; grid-template-rows: auto 6px; column-gap: 10px; row-gap: 4px; align-items: center; }
+.sport .ico { font-size: 20px; grid-row: span 2; }
+.sport .nm { font-weight: 600; }
+.sport .nm small { display: block; font-weight: 400; font-size: 12px; color: var(--muted); }
+.sport .v { text-align: right; font-weight: 600; }
+.sport .bar { grid-column: 2 / 4; height: 6px; background: var(--line); border-radius: 99px; overflow: hidden; }
+.sport .bar i { display: block; height: 100%; background: var(--accent); }
+.parts { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 10px; font-size: 14px; color: var(--muted); }
+.parts b { color: var(--text); }
+.yrecs { display: grid; gap: 6px; }
+.yrec { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; text-align: left; font-weight: normal; padding: 8px 10px; }
+.yrec .k { font-weight: 700; min-width: 110px; }
+.yrec .t { font-weight: 700; font-size: 17px; }
+.yrec .pb { color: var(--warn); font-weight: 700; font-size: 13px; }
+.year-link { display: inline-block; margin: -4px 0 12px; font-weight: 700; text-decoration: none; }
+
 /* sport group chips */
 .chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; margin-bottom: 4px; scrollbar-width: none; }
 .chip { flex: none; border-radius: 999px; padding: 7px 14px; font-weight: 600; font-size: 14px; }
@@ -116,6 +176,8 @@ svg.bars { width: 100%; height: auto; display: block; }
 svg.bars rect { fill: var(--accent); }
 svg.bars rect.now { fill: var(--accent); opacity: .55; }
 svg.bars text { fill: var(--muted); font-size: 10px; }
+svg.bars rect.hit { fill: transparent; cursor: pointer; }
+svg.bars rect.hit:hover { fill: color-mix(in srgb, var(--accent) 10%, transparent); }
 
 /* activity list (phone) */
 .list { list-style: none; margin: 0; padding: 0; }
@@ -164,8 +226,10 @@ table.acts { display: none; }
   .nav a { flex: none; flex-direction: row; gap: 12px; font-size: 15px; padding: 10px 12px; }
   .content { margin-left: 220px; padding: 28px 32px; }
   .kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .kpis.six { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .pstats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .records { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .yrecs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .hls { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .period-head h1 { flex: none; min-width: 300px; text-align: left; }
   .dash { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; }

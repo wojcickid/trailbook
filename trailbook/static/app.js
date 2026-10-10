@@ -137,9 +137,10 @@ async function boot() {
 function route(notice) {
   const [view, ...rest] = (location.hash || "#dashboard").slice(1).split("/");
   if (view === "period") readPeriodHash(rest);
-  document.querySelectorAll(".nav a").forEach((a) => a.classList.toggle("on", a.dataset.view === (view === "period" ? "dashboard" : view)));
+  if (view === "year") reviewYear = rest[0] === "all" ? "all" : /^\d{4}$/.test(rest[0] || "") ? +rest[0] : new Date().getFullYear();
+  document.querySelectorAll(".nav a").forEach((a) => a.classList.toggle("on", a.dataset.view === (["period", "year"].includes(view) ? "dashboard" : view)));
   renderBanner(notice);
-  ({ dashboard: renderDashboard, activities: renderActivities, settings: renderSettings, period: renderPeriod, records: renderRecords }[view] || renderDashboard)();
+  ({ dashboard: renderDashboard, activities: renderActivities, settings: renderSettings, period: renderPeriod, records: renderRecords, map: renderMap, year: renderYear }[view] || renderDashboard)();
 }
 window.addEventListener("hashchange", () => route());
 
@@ -157,6 +158,8 @@ function renderBanner(notice) {
     html = esc(t("sync.waiting", { time: new Date(s.waiting_until * 1000).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" }), n: s.fetched }));
   } else if (s.running) {
     html = esc(t("sync.running", { n: s.fetched }));
+  } else if (status.tracks?.running) {
+    html = esc(t("tracks.running", { done: status.tracks.done, total: status.tracks.total }));
   } else if (s.error && status.mode === "strava") { // sync errors only matter while connected to the API
     kind = "bad";
     const apiLink = `<a href="https://www.strava.com/settings/api" target="_blank" rel="noopener">strava.com/settings/api</a>`;
@@ -169,11 +172,11 @@ function renderBanner(notice) {
   el.innerHTML = html;
   $("#leaveDemo")?.addEventListener("click", resetAll);
   clearTimeout(pollTimer);
-  if (s.running || notice?.text === t("sync.connected")) {
+  if (s.running || status.tracks?.running || notice?.text === t("sync.connected")) {
     pollTimer = setTimeout(async () => {
-      const wasRunning = status.sync.running;
+      const wasRunning = status.sync.running || status.tracks?.running;
       status = await api("GET", "/api/status");
-      if (wasRunning && !status.sync.running) route(); else renderBanner();
+      if (wasRunning && !(status.sync.running || status.tracks?.running)) route(); else renderBanner();
     }, 3000);
   }
 }
@@ -376,8 +379,13 @@ async function renderDashboard() {
           <div class="muted" style="font-size:14px">${esc(t("dash.streak", { n: d.streak_weeks }))}</div></section>
         <section class="card"><h2>${esc(t("dash.recent"))}</h2><ul class="list">${d.recent.map(activityRow).join("")}</ul></section>
       </div>
+      <section class="card">
+        <div class="cal-head"><h2>${esc(t("cal.title"))}</h2><a href="#year/${new Date().getFullYear()}">${esc(t("year.link"))} →</a></div>
+        <div class="cal-scroll" id="cal"></div>${calendarLegend()}
+      </section>
     </div>`;
   view.querySelectorAll(".list li").forEach((li) => (li.onclick = () => { location.hash = "#activities"; pendingDetail = +li.dataset.id; }));
+  renderCalendarCard(d.group);
   view.querySelectorAll("[data-period]").forEach((b) => (b.onclick = () => {
     per = { kind: b.dataset.period, anchor: null, group: d.group };
     location.hash = periodHash();
@@ -448,7 +456,7 @@ async function loadMore() {
   $("#more").hidden = acts.items.length >= acts.total;
 }
 
-async function showDetail(id) {
+async function showDetail(id, { noMap = false } = {}) {
   const a = detailPool.find((x) => x.id === id);
   if (!a) return;
   document.querySelectorAll("#actRows tr").forEach((tr) => tr.classList.toggle("on", +tr.dataset.id === id));
@@ -467,12 +475,435 @@ async function showDetail(id) {
     <h2 style="color:var(--text);font-size:20px;margin-top:6px">${esc(a.name)}</h2>
     <div class="stats num">${tiles.map(([v, k], i) =>
       `<div${i === tiles.length - 1 && tiles.length % 2 ? ' style="grid-column:span 2"' : ""}><b>${esc(v)}</b><span>${esc(t(k))}</span></div>`).join("")}</div>
+    ${noMap || !a.distance ? "" : '<div id="detailMap" class="detail-map" hidden></div>'}
     ${a.source === "strava" || a.source === "archive" ? `<a class="strava-link" href="https://www.strava.com/activities/${a.id}" target="_blank" rel="noopener">${esc(t("act.view_on_strava"))}</a>` : ""}
   </div>`;
+  if (!noMap && a.distance) detailMap(a);
+  setTimeout(() => heatMap?.invalidateSize(), 0); // on the map view the details column narrows the map
   $("#closeDetail").onclick = () => {
-    $("#side").innerHTML = window.matchMedia("(min-width: 1280px)").matches ? `<div class="card muted">${esc(t("act.select"))}</div>` : "";
+    if (picked) { picked.setStyle(routeStyle); picked = null; }
+    setTimeout(() => heatMap?.invalidateSize(), 0);
+    // on the map the column disappears so the map takes the width back; elsewhere a hint takes its place
+    const hint = window.matchMedia("(min-width: 1280px)").matches && !location.hash.startsWith("#map");
+    $("#side").innerHTML = hint ? `<div class="card muted">${esc(t("act.select"))}</div>` : "";
     document.querySelectorAll("#actRows tr.on").forEach((tr) => tr.classList.remove("on"));
   };
+}
+
+// ---------- map: heatmap of all routes, and a small route map in activity details ----------
+
+let leafletReady = null;
+// Leaflet is only loaded when a map is shown, so the other views stay light
+function loadLeaflet() {
+  if (!leafletReady) {
+    leafletReady = new Promise((resolve, reject) => {
+      const v = document.documentElement.dataset.version;
+      const css = document.createElement("link");
+      css.rel = "stylesheet"; css.href = `/static/vendor/leaflet/leaflet.css?v=${v}`;
+      document.head.append(css);
+      const js = document.createElement("script");
+      js.src = `/static/vendor/leaflet/leaflet.js?v=${v}`;
+      js.onload = () => resolve(window.L); js.onerror = reject;
+      document.head.append(js);
+    });
+  }
+  return leafletReady;
+}
+// encoded polyline (Google's algorithm, precision 5), as stored by the server
+function decodePolyline(text) {
+  const points = [];
+  let index = 0, lat = 0, lon = 0;
+  while (index < text.length) {
+    const deltas = [];
+    for (let k = 0; k < 2; k++) {
+      let shift = 0, result = 0, byte;
+      do { byte = text.charCodeAt(index++) - 63; result |= (byte & 0x1f) << shift; shift += 5; } while (byte >= 0x20);
+      deltas.push(result & 1 ? ~(result >> 1) : result >> 1);
+    }
+    lat += deltas[0]; lon += deltas[1];
+    points.push([lat / 1e5, lon / 1e5]);
+  }
+  return points;
+}
+// Map styles: the configured tiles (OpenStreetMap by default) shown grey, as they are or dark, plus a
+// terrain map. Grey is the default: coloured routes stand out best on it, in light and dark theme alike.
+const MAP_STYLES = {
+  grey: { filter: "grayscale(1) brightness(1.04) contrast(.88)", color: "#d6336c" },
+  light: { filter: "none", color: "#d6336c" },
+  dark: { filter: "invert(1) hue-rotate(180deg) brightness(.85) contrast(.95)", color: "#ff5c93" },
+  topo: {
+    filter: "none", color: "#c2255c", maxZoom: 17,
+    tiles: "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png",
+    attribution: 'Map data: &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, SRTM | Map style: &copy; <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA)',
+  },
+};
+function mapStyleName() {
+  try { const v = localStorage.getItem("trailbook.mapStyle"); if (MAP_STYLES[v]) return v; } catch { /* storage blocked */ }
+  return "grey";
+}
+let ROUTE_COLOR = MAP_STYLES[mapStyleName()].color;
+function setTiles(L, map, name) {
+  const style = MAP_STYLES[name];
+  if (map._trailbookTiles) map._trailbookTiles.remove();
+  map._trailbookTiles = L.tileLayer(style.tiles || status.map.tiles, {
+    attribution: style.attribution || status.map.attribution, maxZoom: style.maxZoom || 19,
+  }).addTo(map);
+  map.getPane("tilePane").style.filter = style.filter;
+}
+function baseMap(L, el, options = {}) {
+  const map = L.map(el, { preferCanvas: true, attributionControl: true, ...options });
+  setTiles(L, map, mapStyleName());
+  return map;
+}
+// Start where most activities start ("home"): trips to the mountains or abroad would otherwise zoom the
+// map out to half a continent. Starts are binned on a ~10 km grid; the densest cell and its neighbours win.
+function homeBounds(lines) {
+  const cells = new Map(), key = (p) => `${Math.round(p[0] * 10)},${Math.round(p[1] * 10)}`;
+  for (const pts of lines) if (pts.length) cells.set(key(pts[0]), (cells.get(key(pts[0])) || 0) + 1);
+  if (!cells.size) return null;
+  const [best] = [...cells.entries()].reduce((m, e) => (e[1] > m[1] ? e : m));
+  const [bl, bo] = best.split(",").map(Number);
+  const near = lines.filter((pts) => pts.length && Math.abs(Math.round(pts[0][0] * 10) - bl) <= 1
+    && Math.abs(Math.round(pts[0][1] * 10) - bo) <= 1);
+  return robustBounds(near);
+}
+// bounds of the bulk of the points, ignoring the outermost 2 % on every side
+function robustBounds(lines) {
+  const lats = [], lons = [];
+  for (const pts of lines) for (let i = 0; i < pts.length; i += 5) { lats.push(pts[i][0]); lons.push(pts[i][1]); }
+  if (!lats.length) return null;
+  lats.sort((a, b) => a - b); lons.sort((a, b) => a - b);
+  const q = (arr, f) => arr[Math.min(arr.length - 1, Math.floor(arr.length * f))];
+  return [[q(lats, 0.02), q(lons, 0.02)], [q(lats, 0.98), q(lons, 0.98)]];
+}
+
+let mapState = { group: "all", year: "" };
+
+// Full screen for the map with its filters; where the browser has no element full screen (iPhone),
+// the section fills the browser window instead.
+function toggleMapFull() {
+  const section = $("#mapSection");
+  const on = !(document.fullscreenElement === section || section.classList.contains("map-window"));
+  if (on && section.requestFullscreen) section.requestFullscreen().catch(() => section.classList.add("map-window"));
+  else if (on) section.classList.add("map-window");
+  else if (document.fullscreenElement) document.exitFullscreen();
+  else section.classList.remove("map-window");
+  setTimeout(fitMapHeight, 50);
+}
+document.addEventListener("fullscreenchange", () => setTimeout(fitMapHeight, 50));
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && $("#mapSection")?.classList.contains("map-window")) {
+    $("#mapSection").classList.remove("map-window");
+    setTimeout(fitMapHeight, 50);
+  }
+});
+
+// the map fills the rest of the screen, above the bottom tab bar on phones
+function fitMapHeight() {
+  const el = $("#heatmap");
+  if (!el) return;
+  const section = $("#mapSection"), full = document.fullscreenElement === section || section?.classList.contains("map-window");
+  const btn = $("#mapFull");
+  if (btn) { btn.setAttribute("aria-pressed", String(full)); btn.querySelector("span").textContent = t(full ? "map.exit_fullscreen" : "map.fullscreen"); }
+  if (full) { el.style.height = `${Math.max(300, innerHeight - el.getBoundingClientRect().top - 12)}px`; heatMap?.invalidateSize(); return; }
+  const nav = document.querySelector(".nav");
+  const below = getComputedStyle(nav).position === "fixed" && nav.offsetWidth === innerWidth ? nav.offsetHeight : 0;
+  el.style.height = `${Math.max(300, innerHeight - el.getBoundingClientRect().top - below - 16)}px`;
+  heatMap?.invalidateSize();
+}
+window.addEventListener("resize", fitMapHeight);
+let heatMap = null, heatLayer = null, picked = null, routeStyle = null;
+
+async function renderMap() {
+  const view = $("#view");
+  view.innerHTML = `<div id="mapSection" class="map-section">
+    <div class="map-bar"><h1>${esc(t("map.title"))}</h1><select id="mapYear" aria-label="${esc(t("map.all_years"))}"></select>
+      <select id="mapStyle" aria-label="${esc(t("map.style"))}">${Object.keys(MAP_STYLES).map((k) => `<option value="${k}">${esc(t(`map.style.${k}`))}</option>`).join("")}</select>
+      <span class="muted" id="mapCount">${esc(t("map.loading"))}</span>
+      <button id="mapFull" class="map-full-btn" aria-pressed="false" title="${esc(t("map.fullscreen"))}"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span>${esc(t("map.fullscreen"))}</span></button></div>
+    <div id="mapChips"></div>
+    <div class="card map-card"><div id="heatmap"></div><div class="side map-side" id="side"></div></div></div>`;
+  const [L, data] = await Promise.all([loadLeaflet(), api("GET", `/api/heatmap?group=${mapState.group}${mapState.year ? `&year=${mapState.year}` : ""}`)]);
+  if (!data.years.length) {
+    $(".map-card").outerHTML = `<div class="card muted">${esc(t("map.empty"))}</div>`;
+    $("#mapCount").textContent = ""; $("#mapYear").hidden = true;
+    return;
+  }
+  heatMap = baseMap(L, $("#heatmap"));
+  heatMap.on("click", () => $("#closeDetail")?.click());
+  $("#mapStyle").value = mapStyleName();
+  $("#mapStyle").onchange = (e) => {
+    try { localStorage.setItem("trailbook.mapStyle", e.target.value); } catch { /* storage blocked */ }
+    setTiles(L, heatMap, e.target.value);
+    ROUTE_COLOR = MAP_STYLES[e.target.value].color;
+    routeStyle = { ...routeStyle, color: ROUTE_COLOR };
+    heatLayer?.eachLayer((line) => line !== picked && line.setStyle(routeStyle));
+  };
+  $("#mapFull").onclick = toggleMapFull;
+  $("#mapYear").innerHTML = `<option value="">${esc(t("map.all_years"))}</option>` + data.years.map((y) => `<option>${y}</option>`).join("");
+  $("#mapYear").value = mapState.year;
+  $("#mapYear").onchange = (e) => { mapState.year = e.target.value; drawRoutes(L, true); };
+  drawRoutes(L, false, data);
+}
+
+async function drawRoutes(L, keepView, data) {
+  data = data || await api("GET", `/api/heatmap?group=${mapState.group}${mapState.year ? `&year=${mapState.year}` : ""}`);
+  $("#mapChips").innerHTML = groupChips(data.groups, mapState.group);
+  $("#mapChips").querySelectorAll("[data-group]").forEach((b) => (b.onclick = () => {
+    const restore = keepChipScroll(); mapState.group = b.dataset.group; drawRoutes(L, true).then(restore);
+  }));
+  $("#mapCount").textContent = t("map.count", { n: data.routes.length });
+  fitMapHeight(); // after the chip row is in place, it pushes the map down
+  if (heatLayer) heatLayer.remove();
+  picked = null;
+  // one canvas for everything; overlapping translucent lines make often-used paths bright
+  const renderer = L.canvas({ padding: 0.5, tolerance: 6 });
+  const lines = data.routes.map((r) => decodePolyline(r.p));
+  // the more routes, the fainter each line, so that a path used 500 times still looks brighter than one
+  // used 5 times instead of everything merging into one solid colour
+  const opacity = Math.max(0.08, Math.min(0.5, 6 / Math.sqrt(lines.length || 1)));
+  const weight = lines.length > 1000 ? 2 : 2.5;
+  routeStyle = { color: ROUTE_COLOR, weight, opacity };
+  heatLayer = L.layerGroup(data.routes.map((r, i) => {
+    const line = L.polyline(lines[i], { renderer, ...routeStyle, interactive: true });
+    line.on("click", async (e) => {
+      L.DomEvent.stopPropagation(e); // a click on empty map closes the details (below)
+      if (picked) picked.setStyle(routeStyle);
+      picked = line;
+      line.setStyle({ color: mapStyleName() === "dark" ? "#7aa2ff" : "#1d4ed8", weight: 5, opacity: 1 }).bringToFront();
+      const a = await api("GET", `/api/activity/${r.id}`);
+      detailPool = [a];
+      showDetail(a.id, { noMap: true });
+      revealRoute(line);
+    });
+    return line;
+  })).addTo(heatMap);
+  if (!keepView) {
+    const bounds = homeBounds(lines);
+    if (bounds) heatMap.fitBounds(bounds, { padding: [20, 20] });
+  }
+  setTimeout(() => heatMap.invalidateSize(), 0);
+  revealChip();
+}
+
+// Make a picked route visible next to the details card: move the map only when part of the route is
+// off screen or under the card, so exploring the map does not make it jump around.
+function revealRoute(line) {
+  const card = $(".map-side"), mapEl = $("#heatmap");
+  if (!card || !heatMap) return;
+  const phone = getComputedStyle(card).bottom === "0px";
+  const c = card.getBoundingClientRect(), m = mapEl.getBoundingClientRect();
+  const pad = phone ? { tl: [16, 16], br: [16, m.bottom - c.top + 16] } : { tl: [16, 16], br: [m.right - c.left + 16, 16] };
+  const nw = heatMap.containerPointToLatLng(pad.tl);
+  const se = heatMap.containerPointToLatLng([m.width - pad.br[0], m.height - pad.br[1]]);
+  if (!window.L.latLngBounds(nw, se).contains(line.getBounds())) {
+    // pan, or zoom out if the route does not fit – never zoom in past what the user has chosen
+    heatMap.flyToBounds(line.getBounds(), {
+      paddingTopLeft: pad.tl, paddingBottomRight: pad.br, duration: 0.5, maxZoom: heatMap.getZoom(),
+    });
+  }
+}
+
+// small map of one route in the activity details
+async function detailMap(a) {
+  if (a.summary_polyline === undefined) {
+    a.summary_polyline = (await api("GET", `/api/activity/${a.id}`)).summary_polyline;
+  }
+  const el = $("#detailMap");
+  if (!a.summary_polyline || !el) { el?.remove(); return; }
+  const L = await loadLeaflet();
+  if (!document.body.contains(el)) return; // the panel was closed meanwhile
+  el.hidden = false;
+  const pts = decodePolyline(a.summary_polyline);
+  const map = baseMap(L, el, { zoomControl: false, scrollWheelZoom: false });
+  const line = L.polyline(pts, { color: mapStyleName() === "dark" ? "#7aa2ff" : "#1d4ed8", weight: 4 }).addTo(map);
+  map.fitBounds(line.getBounds(), { padding: [12, 12] });
+}
+
+// ---------- activity calendar (GitHub style), used on the dashboard and in the year review ----------
+
+// SVG grid: a column per week (Monday on top), a cell per day in [from, to]; colour levels by quartiles of
+// the active days, so one ultra does not wash out every other day
+function calendarSvg(cal, from, to, width = 0) {
+  const byTime = cal.measure === "time";
+  const value = (d) => (d ? (byTime ? d.t : d.d) : 0);
+  const active = Object.values(cal.days).map(value).filter((v) => v > 0).sort((a, b) => a - b);
+  const q = (f) => active[Math.min(active.length - 1, Math.floor(active.length * f))] || 0;
+  const cuts = [q(0.25), q(0.5), q(0.75)];
+  const level = (v) => (!v ? 0 : v <= cuts[0] ? 1 : v <= cuts[1] ? 2 : v <= cuts[2] ? 3 : 4);
+  const L = 28, T = 18, R = 24, G = 3;
+  // "YYYY-MM-DD" as a local date (new Date("2026-10-10") would be UTC midnight, a day off in some zones)
+  const local = (iso) => { const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d); };
+  const start = local(from), last = local(to);
+  const first = new Date(start); first.setDate(first.getDate() - ((first.getDay() + 6) % 7)); // Monday
+  const weeks = Math.ceil(((last - first) / 86400000 + 1) / 7);
+  // cells grow to fill a wide card (up to 18 px); on a phone they stay small and the grid scrolls
+  const C = Math.max(11, Math.min(18, Math.floor((width - L - R) / weeks) - G));
+  const cells = [], months = [];
+  let col = 0, prevMonth = -1;
+  for (const d = new Date(first); d <= last; d.setDate(d.getDate() + 1)) {
+    const row = (d.getDay() + 6) % 7;
+    if (row === 0 && d > first) col++;
+    if (d < start) continue;
+    const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    if (d.getDate() <= 7 && d.getMonth() !== prevMonth && row === 0 || (prevMonth === -1 && row === 0)) {
+      months.push(`<text x="${L + col * (C + G)}" y="12">${esc(d.toLocaleDateString(lang, { month: "short" }))}</text>`);
+      prevMonth = d.getMonth();
+    }
+    const day = cal.days[iso];
+    const tip = `${d.toLocaleDateString(lang, { weekday: "short", day: "numeric", month: "short", year: "numeric" })}: ` +
+      (day ? `${byTime ? hours(day.t) : distanceOf(day.d, cal.group)} · ${t(`count.${cal.group}`, { n: day.n })}` : "–");
+    cells.push(`<rect class="l${level(value(day))}" x="${L + col * (C + G)}" y="${T + row * (C + G)}" width="${C}" height="${C}" rx="2" data-d="${iso}"><title>${esc(tip)}</title></rect>`);
+  }
+  const svgWidth = L + (col + 1) * (C + G) + R, height = T + 7 * (C + G);
+  const dayNames = [0, 2, 4].map((r) => {
+    const d = new Date(2024, 0, 1 + r); // 1.01.2024 was a Monday
+    return `<text x="0" y="${T + r * (C + G) + C - 2}">${esc(d.toLocaleDateString(lang, { weekday: "short" }))}</text>`;
+  });
+  return `<svg class="cal" viewBox="0 0 ${svgWidth} ${height}" width="${svgWidth}" height="${height}" role="img">${months.join("")}${dayNames.join("")}${cells.join("")}</svg>`;
+}
+function calendarLegend() {
+  return `<div class="cal-legend"><span>${esc(t("cal.less"))}</span>${[0, 1, 2, 3, 4].map((l) => `<i class="l${l}"></i>`).join("")}<span>${esc(t("cal.more"))}</span></div>`;
+}
+// a click on a day opens the summary of its week
+function bindCalendar(root, group) {
+  root.querySelectorAll("rect[data-d]").forEach((r) => (r.onclick = () => {
+    per = { kind: "week", anchor: r.dataset.d, group };
+    location.hash = periodHash();
+  }));
+}
+
+async function renderCalendarCard(group) {
+  const box = $("#cal");
+  if (!box) return;
+  const cal = await api("GET", `/api/calendar?group=${group}`);
+  if (!$("#cal")) return;
+  box.innerHTML = calendarSvg(cal, cal.start, cal.end, box.clientWidth);
+  box.scrollLeft = box.scrollWidth; // phones: start at the latest weeks
+  bindCalendar(box, group);
+}
+
+// ---------- year in review ----------
+
+let reviewYear = new Date().getFullYear();
+
+// A transparent target over a whole chart column, so that even an empty or tiny bar can be clicked.
+const hitArea = (href, x, w, h, title) => (href
+  ? `<rect class="hit" x="${x}" y="0" width="${w}" height="${h}" data-href="${href}"><title>${esc(title)}</title></rect>` : "");
+function bindChartLinks(root) {
+  root.querySelectorAll("rect.hit[data-href]").forEach((r) => (r.onclick = () => { location.hash = r.dataset.href; }));
+}
+
+// drawn at the real width of its card, so the labels keep their size on phones and wide screens;
+// ``links`` (optional) gives a target per bar
+function bars(values, labels, highlight, fmt, width, links = []) {
+  const W = Math.max(values.length * 24, Math.round(width)), H = 150, B = 20, max = Math.max(1, ...values), bw = W / values.length;
+  return `<svg class="bars" viewBox="0 0 ${W} ${H}" role="img">${values.map((v, i) => {
+    const h = ((H - B - 14) * v) / max, x = i * bw + 5, y = H - B - h, w = bw - 10;
+    return `<rect class="${i === highlight ? "" : "now"}" x="${x}" y="${y}" width="${w}" height="${Math.max(h, v ? 2 : 0)}" rx="3"><title>${esc(labels[i])}: ${esc(fmt(v))}</title></rect>` +
+      `<text x="${x + w / 2}" y="${H - 5}" text-anchor="middle">${esc(labels[i])}</text>` +
+      hitArea(links[i], i * bw, bw, H, `${labels[i]}: ${fmt(v)}`);
+  }).join("")}</svg>`;
+}
+
+async function renderYear() {
+  const view = $("#view");
+  const y = await api("GET", `/api/year/${reviewYear}`);
+  detailPool = [y.longest, y.longest_time, y.highest, ...y.records.map((r) => r.run)].filter(Boolean);
+  const T = y.total, P = y.previous, all = y.year === null;
+  const prevLabel = `${y.running ? "YTD " : ""}${t("cmp.vs")} ${y.year - 1}`;
+  const vs = (cur, prev) => (P && prev ? `<div class="sub">${pctSpan(cur, prev)} ${esc(prevLabel)}</div>` : "");
+  const tile = (label, value, sub = "", extra = "") => `<div class="card kpi"><div class="lbl">${esc(label)}</div>
+    <div class="val num">${value}</div>${sub ? `<div class="sub">${sub}</div>` : ""}${extra}</div>`;
+  const idx = y.years.indexOf(y.year);
+  const older = all ? null : y.years[idx + 1], newer = all ? null : y.years[idx - 1];
+  const bestYear = all ? y.per_year.reduce((m, x) => (x.moving_time > m.moving_time ? x : m), y.per_year[0]) : null;
+  // switch between the whole history and single years, like the sport group chips
+  const periodChips = `<div class="chips" role="tablist">${["all", ...y.years].map((k) =>
+    `<button class="chip ${(all ? "all" : y.year) === k ? "on" : ""}" data-year="${k}">${esc(k === "all" ? t("year.all_chip") : String(k))}</button>`).join("")}</div>`;
+  const monthNames = [...Array(12)].map((_, m) => new Date(2024, m, 1).toLocaleDateString(lang, { month: "short" }));
+  const dayNames = [...Array(7)].map((_, d) => new Date(2024, 0, 1 + d).toLocaleDateString(lang, { weekday: "short" }));
+  const bestMonth = y.months.reduce((m, x, i, all) => (x.moving_time > all[m].moving_time ? i : m), 0);
+  const favDay = y.weekdays.indexOf(Math.max(...y.weekdays));
+  const partsTotal = Object.values(y.parts_of_day).reduce((a, b) => a + b, 0) || 1;
+  const groupMax = Math.max(1, ...Object.values(y.by_group).map((g) => g.moving_time));
+  const hl = (key, a, value) => (a ? `<button class="card hl" data-id="${a.id}"><div class="lbl">${esc(t(`year.${key}`))}</div>
+    <div class="val num">${value}</div><div class="sub">${icon(a.sport_type)} ${esc(a.name)} · ${esc(date(a.start_date_local))}</div></button>` : "");
+  const title = all ? `${t("year.all_title")} · ${t("period.since", { date: date(y.start) })}`
+    : `${t("year.title", { year: y.year })}${y.running ? ` · ${t("year.upto", { date: date(y.upto, { day: "numeric", month: "short" }) })}` : ""}`;
+  view.innerHTML = `
+    <a href="#dashboard" class="back">‹ ${esc(t("period.back"))}</a>
+    <div class="period-head">
+      <button class="arrow" id="olderY" ${older ? "" : "disabled"} aria-label="${older || ""}">‹</button>
+      <h1>${esc(title)}</h1>
+      <button class="arrow" id="newerY" ${newer ? "" : "disabled"} aria-label="${newer || ""}">›</button>
+    </div>
+    ${periodChips}
+    ${!T.count ? `<div class="card muted">${esc(t("year.empty", { year: y.year }))}</div>` : `
+    <div class="grid">
+      <div class="kpis six">
+        ${tile(t("year.activities"), String(T.count), "", vs(T.count, P?.count))}
+        ${tile(t("year.time"), hours(T.moving_time), "", vs(T.moving_time, P?.moving_time))}
+        ${tile(t("year.distance"), distance(T.distance, 0), esc(t("year.earth", { pct: nf(y.earth * 100, 1) })), vs(T.distance, P?.distance))}
+        ${tile(t("year.elevation"), elevation(T.elevation_gain), esc(t("year.everest", { n: nf(y.everest, 1) })), vs(T.elevation_gain, P?.elevation_gain))}
+        ${tile(t("year.active_days"), String(y.active_days), esc(t("year.of_days", { n: y.days_in_period, pct: Math.round((100 * y.active_days) / y.days_in_period) })))}
+        ${tile(t("year.streak"), esc(t("year.streak_days", { n: y.best_streak })))}
+      </div>
+      <section class="card"><h2>${esc(t("year.sports"))}</h2>
+        <div class="sports">${GROUP_ORDER.filter((g) => y.by_group[g]).map((g) => {
+          const v = y.by_group[g];
+          const main = ["other"].includes(g) || !v.distance ? hours(v.moving_time) : `${distanceOf(v.distance, g, 0)} · ${hours(v.moving_time)}`;
+          return `<div class="sport"><span class="ico" aria-hidden="true">${GROUP_ICON[g]}</span><span class="nm">${esc(t(`group.${g}`))}<small>${esc(t(`count.${g}`, { n: v.count }))}</small></span>
+            <span class="v num">${main}</span><span class="bar"><i style="width:${(100 * v.moving_time) / groupMax}%"></i></span></div>`;
+        }).join("")}</div></section>
+      <div class="grid dash">
+        <section class="card"><h2>${esc(t(all ? "year.per_year" : "year.months"))}</h2><div id="ymonths"></div>
+          <div class="muted" style="font-size:14px">${esc(all ? t("year.best_year", { y: bestYear.year })
+            : t("year.best_month", { m: new Date(2024, bestMonth, 1).toLocaleDateString(lang, { month: "long" }) }))}</div></section>
+        <section class="card"><h2>${esc(t("year.weekdays"))}</h2><div id="ydays"></div>
+          <div class="muted" style="font-size:14px">${esc(t("year.fav_day", { d: new Date(2024, 0, 1 + favDay).toLocaleDateString(lang, { weekday: "long" }) }))}</div>
+          <div class="parts">${Object.entries(y.parts_of_day).map(([k, n]) => `<span><b>${Math.round((100 * n) / partsTotal)}%</b> ${esc(t(`part.${k}`))}</span>`).join("")}</div></section>
+      </div>
+      <div class="hls">
+        ${hl("longest", y.longest, y.longest ? distanceOf(y.longest.distance, y.longest.group) : "")}
+        ${hl("longest_time", y.longest_time, y.longest_time ? duration(y.longest_time.moving_time) : "")}
+        ${hl("highest", y.highest, y.highest ? elevation(y.highest.elevation_gain) : "")}
+      </div>
+      ${y.records.length ? `<section class="card"><h2>${esc(t(all ? "year.records_all" : "year.records"))}</h2><div class="yrecs">${y.records.map((r) =>
+        `<button class="yrec" data-id="${r.run.id}"><span class="k">${esc(t(`rec.${r.key}`))}</span><span class="num t">${duration(r.run.elapsed_time)}</span>
+          <span class="muted">${esc(date(r.run.start_date_local, all ? undefined : { day: "numeric", month: "short" }))}</span>${all
+          ? `<span class="muted">${esc(t("count.run", { n: r.count }))}</span>` : r.personal_best ? `<span class="pb">🏆 ${esc(t("year.pb"))}</span>` : ""}</button>`).join("")}</div></section>` : ""}
+      ${all ? "" : `<section class="card"><h2>${esc(t("year.calendar"))}</h2><div class="cal-scroll" id="ycal"></div>${calendarLegend()}</section>`}
+    </div>`}
+    <div class="side" id="side"></div>`;
+  if (T.count) {
+    $("#ymonths").innerHTML = all
+      ? bars(y.per_year.map((x) => x.moving_time / 3600), y.per_year.map((x) => (y.per_year.length > 8 ? `’${String(x.year).slice(2)}` : String(x.year))),
+        y.per_year.indexOf(bestYear), (v) => `${nf(v, 0)} h`, $("#ymonths").clientWidth, y.per_year.map((x) => `#year/${x.year}`))
+      : bars(y.months.map((m) => m.moving_time / 3600), monthNames, bestMonth, (v) => `${nf(v, 1)} h`, $("#ymonths").clientWidth,
+        y.months.map((_, m) => (`${y.year}-${String(m + 1).padStart(2, "0")}-01` <= y.upto ? `#period/month/all/${y.year}-${String(m + 1).padStart(2, "0")}-01` : null)));
+    bindChartLinks($("#ymonths"));
+    $("#ydays").innerHTML = bars(y.weekdays, dayNames, favDay, (v) => String(v), $("#ydays").clientWidth);
+  }
+  const go = async (yr, dir = 0) => {
+    reviewYear = yr; history.replaceState(null, "", `#year/${yr}`);
+    await renderYear();
+    if (dir) $("#view .grid")?.classList.add(dir > 0 ? "in-right" : "in-left");
+  };
+  periodNav = { prev: older, next: newer, go };
+  $("#olderY").onclick = () => older && go(older, -1);
+  $("#newerY").onclick = () => newer && go(newer, 1);
+  view.querySelectorAll(".hl, .yrec").forEach((el) => (el.onclick = () => showDetail(+el.dataset.id)));
+  view.querySelectorAll("[data-year]").forEach((b) => (b.onclick = () => {
+    const restore = keepChipScroll();
+    go(b.dataset.year === "all" ? "all" : +b.dataset.year).then(restore);
+  }));
+  revealChip();
+  if (T.count && !all) {
+    const cal = await api("GET", `/api/calendar?group=all&start=${y.year}-01-01&end=${y.upto}`);
+    const box = $("#ycal");
+    if (box) { box.innerHTML = calendarSvg(cal, `${y.year}-01-01`, `${y.year}-12-31`, box.clientWidth); bindCalendar(box, "all"); }
+  }
 }
 
 // ---------- period summary: opened from the dashboard tiles ----------
@@ -497,7 +928,8 @@ let touch = null;
 document.addEventListener("touchstart", (e) => {
   const t0 = e.touches[0];
   touch = null;
-  if (!periodNav || !location.hash.startsWith("#period") || e.touches.length > 1) return;
+  // the period summary and the year in review both set periodNav for the view on screen
+  if (!periodNav || !/^#(period|year)/.test(location.hash) || e.touches.length > 1) return;
   if (e.target.closest(".chips, .detail, .nav") || t0.clientX < 24 || t0.clientX > innerWidth - 24) return;
   touch = { x: t0.clientX, y: t0.clientY, at: Date.now() };
 }, { passive: true });
@@ -545,8 +977,17 @@ function bucketChart(p, width) {
     const title = `${date(b.start)}: ${byTime ? hours(b.moving_time) : distanceOf(b.distance, p.group)}`;
     return `<rect x="${x}" y="${y}" width="${w}" height="${Math.max(h, b.v ? 2 : 0)}" rx="2"><title>${esc(title)}</title></rect>` +
       (showValues && b.v ? `<text x="${x + w / 2}" y="${y - 4}" text-anchor="middle">${nf(b.v, b.v < 10 ? 1 : 0)}</text>` : "") +
-      `<text x="${x + w / 2}" y="${H - 6}" text-anchor="middle">${esc(bucketLabel(p.kind, b.start, i))}</text>`;
+      `<text x="${x + w / 2}" y="${H - 6}" text-anchor="middle">${esc(bucketLabel(p.kind, b.start, i))}</text>` +
+      hitArea(bucketLink(p, b.start), i * bw, bw, H, title);
   }).join("")}</svg>`;
+}
+// one level down: a year's months open the month, a month's days open their week, all-time years the year
+function bucketLink(p, start) {
+  const group = p.group || "all";
+  if (p.kind === "year") return `#period/month/${group}/${start}`;
+  if (p.kind === "month") return `#period/week/${group}/${start}`;
+  if (p.kind === "all") return `#period/year/${group}/${start}`;
+  return null;
 }
 function vsLine(label, current, previous) {
   if (!previous) return "";
@@ -579,6 +1020,8 @@ async function renderPeriod() {
       <h1>${esc(periodTitle(p))}</h1>
       <button class="arrow" id="nextP" ${p.next_anchor ? "" : "disabled"} aria-label="${esc(t("period.next"))}">›</button>
     </div>
+    ${p.kind === "year" ? `<a class="year-link" href="#year/${p.start.slice(0, 4)}">✨ ${esc(t("year.link"))} ${p.start.slice(0, 4)} →</a>` : ""}
+    ${p.kind === "all" ? `<a class="year-link" href="#year/all">✨ ${esc(t("year.all_title"))} →</a>` : ""}
     ${groupChips(p.groups, p.group)}
     <div class="grid">
       <section class="card">
@@ -600,6 +1043,7 @@ async function renderPeriod() {
     </div>`;
   // never wider than the screen, even if something else on the page overflowed
   $("#pchart").innerHTML = bucketChart(p, Math.min($("#pchart").clientWidth, document.documentElement.clientWidth - 32) - 30);
+  bindChartLinks($("#pchart"));
   if (p.items.length && window.matchMedia("(min-width: 1280px)").matches) $("#side").innerHTML = `<div class="card muted">${esc(t("act.select"))}</div>`;
   const go = async (anchor, dir = 0) => {
     const restore = keepChipScroll();
