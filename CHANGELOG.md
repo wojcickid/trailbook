@@ -6,6 +6,16 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-10-10
+
+### Added
+- "Borders only" map styles, light and dark: no tiles, just land, coasts and country borders (Natural
+  Earth 1:50m, public domain, bundled and loaded only when chosen), so routes stand out most. Their colours
+  are fixed, independent of the page theme. Also used for the route map in the details.
+
+### Fixed
+- The map background under loading tiles was Leaflet's default grey instead of the page colour.
+
 ## [0.5.0] - 2026-10-10
 
 ### Added
@@ -130,7 +140,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - Demo mode with generated, made-up activities.
 - Docker image and Compose file.
 
-[Unreleased]: https://github.com/wojcickid/trailbook/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/wojcickid/trailbook/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/wojcickid/trailbook/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/wojcickid/trailbook/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/wojcickid/trailbook/compare/v0.3.4...v0.4.0
 [0.3.4]: https://github.com/wojcickid/trailbook/compare/v0.3.3...v0.3.4
