@@ -99,7 +99,14 @@ class Database:
         if not rows:
             return 0
         placeholders = ", ".join("?" * len(ACTIVITY_COLUMNS))
-        updates = ", ".join(f"{c} = excluded.{c}" for c in ACTIVITY_COLUMNS if c != "id")
+        # a route is kept when the new data has none (the archive CSV has no geometry, the files do)
+        updates = ", ".join(
+            f"{c} = COALESCE(excluded.{c}, activities.{c})"
+            if c == "summary_polyline"
+            else f"{c} = excluded.{c}"
+            for c in ACTIVITY_COLUMNS
+            if c != "id"
+        )
         with self.connect() as conn:
             conn.executemany(
                 f"INSERT INTO activities ({', '.join(ACTIVITY_COLUMNS)}) VALUES ({placeholders}) "
@@ -107,6 +114,16 @@ class Database:
                 rows,
             )
         return len(rows)
+
+    def set_polylines(self, updates: Iterable[tuple[str, int]]) -> None:
+        """(encoded polyline, activity id) pairs."""
+        with self.connect() as conn:
+            conn.executemany("UPDATE activities SET summary_polyline = ? WHERE id = ?", list(updates))
+
+    def ids_with_polyline(self) -> frozenset[int]:  # inside this class `set` is the settings method
+        with self.connect() as conn:
+            rows = conn.execute("SELECT id FROM activities WHERE summary_polyline IS NOT NULL")
+            return frozenset(r[0] for r in rows)
 
     def clear_activities(self) -> None:
         with self.connect() as conn:

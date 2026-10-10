@@ -224,6 +224,7 @@ def read_csv(data: bytes, tz: ZoneInfo) -> list[dict[str, Any]]:
                 "summary_polyline": None,
                 "gear_id": None,
                 "source": SOURCE,
+                "_file": last(row, "Filename"),  # route file in the ZIP, read later in the background
                 "raw": json.dumps(
                     dict(zip(header, row, strict=False)), ensure_ascii=False, separators=(",", ":")
                 ),
