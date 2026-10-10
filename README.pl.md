@@ -11,13 +11,25 @@ Bez kont, bez chmury, bez śledzenia.
   <img src="docs/screenshots/dashboard-phone.png" alt="Pulpit na telefonie" width="22%">
 </p>
 
+<p>
+  <img src="docs/screenshots/heatmap-desktop.jpg" alt="Mapa cieplna" width="45%">
+  <img src="docs/screenshots/year-desktop.png" alt="Wszystko w liczbach" width="45%">
+</p>
+
 > Zrzuty ekranu pokazują tryb demo z wymyślonymi aktywnościami.
 
 ## Funkcje
 
 - **Pulpit**: ten tydzień, miesiąc i rok w porównaniu z tym samym okresem rok wcześniej, sumy od
   początku, kilometry z 12 ostatnich tygodni, seria tygodni z bieganiem, ostatnie aktywności.
+- **Kalendarz aktywności**: każdy dzień ostatniego roku jako kolorowy kwadrat, w stylu GitHuba;
+  kliknięcie otwiera ten tydzień.
+- **Rok w liczbach**: sumy z porównaniem do poprzedniego roku, dni aktywne i najdłuższa seria, sporty,
+  najaktywniejszy miesiąc i dzień tygodnia, pora dnia, najdłuższe i najwyższe aktywności, najlepsze wyniki
+  na dystansach (z oznaczeniem rekordów życiowych) i kalendarz roku.
 - **Aktywności**: lista na telefonie; na szerokim ekranie tabela z sortowaniem i panelem szczegółów.
+- **Mapa cieplna**: wszystkie trasy na jednej mapie, z filtrem sportu i roku – najczęściej używane ścieżki
+  świecą najmocniej. Kliknięcie trasy pokazuje szczegóły; każda aktywność ma też małą mapkę swojej trasy.
 - **Rekordy**: rekordy biegowe na 5 km, 10 km, półmaraton, maraton, 50 km i 100 km, z najlepszym wynikiem
   z ostatnich 12 miesięcy, najlepszym w każdym roku i pięcioma najszybszymi.
 - **Dwa układy**: na telefonie jedna kolumna i zakładki na dole, na komputerze menu z boku i siatka.
@@ -26,8 +38,8 @@ Bez kont, bez chmury, bez śledzenia.
   pobieraniem (wymaga subskrypcji Strava, zob. niżej). Prowadzi kreator – bez plików konfiguracyjnych.
 - **Tryb demo**: wszystko do wypróbowania na wygenerowanych danych, bez konta w Stravie.
 
-W planach: mapa cieplna tras, kalendarz aktywności, najlepsze odcinki w dłuższych biegach, oś czasu parkrun, przygotowanie do startu,
-forma (tempo a tętno), przebieg butów, podsumowanie roku.
+W planach: najlepsze odcinki w dłuższych biegach, oś czasu parkrun, przygotowanie do startu,
+forma (tempo a tętno), przebieg butów.
 
 ## Szybki start
 
@@ -51,7 +63,9 @@ i ustaw `TRAILBOOK_PORT`.
 3. W Trailbook wgraj cały ZIP (albo sam `activities.csv` z niego) w kreatorze albo w Ustawieniach.
 
 Nowsze archiwum możesz wgrać w każdej chwili – aktywności się zaktualizują, nie zdublują. Daty
-w archiwum są w UTC; Trailbook przelicza je na strefę czasową Twojej przeglądarki.
+w archiwum są w UTC; Trailbook przelicza je na strefę czasową Twojej przeglądarki. Do mapy cieplnej wgraj
+**cały ZIP**: trasy są odczytywane z plików aktywności (GPX, TCX i FIT) w tle, co przy tysiącach aktywności
+trwa kilka minut.
 
 ### Opcja 2: Strava API (wymaga subskrypcji Strava)
 
@@ -83,6 +97,8 @@ Wszystkie ustawienia to opcjonalne zmienne środowiskowe (zob. `.env.example`):
 | `TRAILBOOK_SYNC_INTERVAL` | `3600` | Sekundy między synchronizacjami (minimum 300). |
 | `TRAILBOOK_DEMO` | – | `1` uruchamia z danymi demo zamiast kreatora. |
 | `TRAILBOOK_DATA_DIR` | `data` (`/data` w Dockerze) | Gdzie leży baza. |
+| `TRAILBOOK_MAP_TILES` | OpenStreetMap | Szablon adresu kafelków mapy, np. `https://tile.example.com/{z}/{x}/{y}.png`. |
+| `TRAILBOOK_MAP_ATTRIBUTION` | OpenStreetMap | Opis źródła mapy pokazywany na mapie (HTML). |
 
 Język i jednostki zmienia się w aplikacji.
 
@@ -95,6 +111,12 @@ Język i jednostki zmienia się w aplikacji.
 - Regulamin Strava API pozwala pokazywać Twoje dane **tylko Tobie**. Nie wystawiaj Trailbook publicznie;
   używaj go w sieci domowej, przez VPN albo za własnym logowaniem. Danych ze Strava API nie wolno
   używać do trenowania ani zasilania modeli AI.
+
+- Mapa cieplna pokazuje, gdzie zaczynasz i kończysz większość aktywności – zwykle tam, gdzie mieszkasz.
+  Pamiętaj o tym, zanim udostępnisz zrzut ekranu.
+- Kafelki mapy są domyślnie z OpenStreetMap. Ich
+  [zasady korzystania](https://operations.osmfoundation.org/policies/tiles/) pasują do użytku osobistego;
+  przy większym ruchu ustaw `TRAILBOOK_MAP_TILES` na innego dostawcę albo własny serwer kafelków.
 
 Trailbook nie jest powiązany ze Stravą ani przez nią wspierany. Powered by Strava.
 
@@ -114,4 +136,5 @@ Szczegóły w [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Licencja
 
-[MIT](LICENSE)
+[MIT](LICENSE). Dołączony kod innych autorów: [Leaflet](https://leafletjs.com) 1.9.4 (BSD-2-Clause,
+`trailbook/static/vendor/leaflet/LICENSE`).

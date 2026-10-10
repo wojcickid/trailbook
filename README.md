@@ -11,13 +11,25 @@ No accounts, no cloud, no tracking.
   <img src="docs/screenshots/dashboard-phone.png" alt="Dashboard on a phone" width="22%">
 </p>
 
+<p>
+  <img src="docs/screenshots/heatmap-desktop.jpg" alt="Heatmap" width="45%">
+  <img src="docs/screenshots/year-desktop.png" alt="All time in numbers" width="45%">
+</p>
+
 > Screenshots show demo mode with made-up activities.
 
 ## Features
 
 - **Dashboard**: this week, month and year compared with the same period last year, all-time totals,
   weekly distance for the last 12 weeks, streak of weeks with at least one run, recent activities.
+- **Activity calendar**: every day of the last year as a coloured square, GitHub style; a click opens
+  that week.
+- **Year in review**: totals with the comparison to the previous year, active days and the longest streak,
+  sports, the most active month and weekday, time of day, the longest and highest activities, the best
+  results on race distances (personal bests marked) and the calendar of the year.
 - **Activities**: a list on phones; a sortable table with a detail panel on wide screens.
+- **Heatmap**: all your routes on one map, filtered by sport and year – the paths you use most glow
+  brightest. Click a route for its details; each activity also shows a small map of its route.
 - **Records**: running personal bests for 5 km, 10 km, half marathon, marathon, 50 km and 100 km, with
   the best of the last 12 months, the best of every year and the fastest five.
 - **Two layouts**: one column with bottom tabs on phones, a sidebar and a grid on desktops.
@@ -26,8 +38,8 @@ No accounts, no cloud, no tracking.
   updates (requires a Strava subscription, see below). A setup wizard guides you – no config files.
 - **Demo mode**: try everything with generated data, without a Strava account.
 
-Planned: heatmap of routes, activity calendar, best efforts within longer runs, parkrun timeline, race preparation,
-fitness trend (pace vs heart rate), shoe mileage, year in review.
+Planned: best efforts within longer runs, parkrun timeline, race preparation,
+fitness trend (pace vs heart rate), shoe mileage.
 
 ## Quick start
 
@@ -51,7 +63,9 @@ and set `TRAILBOOK_PORT`.
 3. In Trailbook, upload the whole ZIP (or only `activities.csv` from it) in the setup wizard or in Settings.
 
 Import a newer archive whenever you like – activities are updated, not duplicated. Dates in the archive
-are in UTC; Trailbook converts them to the time zone of your browser.
+are in UTC; Trailbook converts them to the time zone of your browser. Upload the **whole ZIP** to get the
+heatmap: routes are read from the activity files in it (GPX, TCX and FIT) in the background, which takes
+a few minutes for thousands of activities.
 
 ### Option 2: Strava API (requires a Strava subscription)
 
@@ -83,6 +97,8 @@ All settings are optional environment variables (see `.env.example`):
 | `TRAILBOOK_SYNC_INTERVAL` | `3600` | Seconds between synchronisations (minimum 300). |
 | `TRAILBOOK_DEMO` | – | `1` starts with demo data instead of the wizard. |
 | `TRAILBOOK_DATA_DIR` | `data` (`/data` in Docker) | Where the database is stored. |
+| `TRAILBOOK_MAP_TILES` | OpenStreetMap | Map tile URL template, e.g. `https://tile.example.com/{z}/{x}/{y}.png`. |
+| `TRAILBOOK_MAP_ATTRIBUTION` | OpenStreetMap | Attribution shown on the map for those tiles (HTML). |
 
 Language and units are changed in the app.
 
@@ -95,6 +111,12 @@ Language and units are changed in the app.
 - Strava's API terms allow showing your data **only to you**. Do not expose Trailbook publicly; use it
   on your home network, over a VPN or behind your own login. Data from the Strava API may not be used
   to train or feed AI models.
+
+- The heatmap shows where you start and end most activities – usually where you live. Keep that in mind
+  before sharing screenshots.
+- Map tiles are loaded from OpenStreetMap by default. Their
+  [tile usage policy](https://operations.osmfoundation.org/policies/tiles/) fits personal use; for anything
+  heavier set `TRAILBOOK_MAP_TILES` to another provider or your own tile server.
 
 Trailbook is not affiliated with or endorsed by Strava. Powered by Strava.
 
@@ -114,4 +136,5 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). Bundled third-party code: [Leaflet](https://leafletjs.com) 1.9.4 (BSD-2-Clause,
+`trailbook/static/vendor/leaflet/LICENSE`).

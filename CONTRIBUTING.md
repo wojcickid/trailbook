@@ -20,9 +20,13 @@ tests use a fake Strava client, demo mode uses generated activities.
 | `trailbook/app.py` | HTTP API, Strava OAuth flow, serving the frontend |
 | `trailbook/strava.py` | Strava API client |
 | `trailbook/sync.py` | background synchronisation, rate-limit handling |
-| `trailbook/stats.py` | dashboard aggregations |
+| `trailbook/archive.py` | import of the Strava archive (`activities.csv`) |
+| `trailbook/tracks.py` | route geometry from GPX/TCX/FIT files, simplification, encoded polylines |
+| `trailbook/trackimport.py` | background reading of route files from an imported archive |
+| `trailbook/sports.py` | sport groups (running, walking, cycling, …) |
+| `trailbook/stats.py` | dashboard, period summaries, records and heatmap queries |
 | `trailbook/demo.py` | generated demo activities |
-| `trailbook/static/` | frontend (plain HTML/CSS/JS, no build step), translations in `i18n/` |
+| `trailbook/static/` | frontend (plain HTML/CSS/JS, no build step), translations in `i18n/`, Leaflet in `vendor/` |
 | `tests/` | pytest suite |
 
 ## Before opening a pull request
