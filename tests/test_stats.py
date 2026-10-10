@@ -2,6 +2,8 @@ import json
 from datetime import date
 from pathlib import Path
 
+import pytest
+
 from trailbook import demo, sports, stats
 from trailbook.db import Database
 
@@ -328,3 +330,93 @@ def test_year_review(tmp_path):
     assert all(r["personal_best"] for r in everything["records"]) and everything["records"][0]["count"] == 2
     running = stats.year_review(db, 2025, today=date(2025, 3, 2))  # still running: to the same day
     assert running["running"] and running["total"]["count"] == 2 and running["days_in_period"] == 61
+
+
+def _run(i, day, meters, seconds, hr=None, sport="Run"):
+    return {
+        "id": i,
+        "name": f"r{i}",
+        "sport_type": sport,
+        "start_date": f"{day}T07:00:00Z",
+        "start_date_local": f"{day}T09:00:00",
+        "distance": meters,
+        "moving_time": seconds,
+        "elapsed_time": seconds,
+        "elevation_gain": 10,
+        "average_heartrate": hr,
+        "source": "demo",
+    }
+
+
+def test_races_and_preparation(tmp_path):
+    db = Database(tmp_path / "t.db")
+    db.upsert_activities(
+        [
+            _run(1, "2026-03-01", 20000, 7200),  # 5 weeks before the race (week -5)
+            _run(2, "2026-03-22", 30000, 10800),  # week -2: the longest run
+            _run(3, "2026-03-28", 8000, 2600),  # week -1
+            _run(4, "2026-04-04", 42500, 15000),  # the race itself
+            _run(5, "2026-03-25", 50000, 7200, sport="Ride"),  # rides do not count
+        ]
+    )
+    race_id = db.add_race("City Marathon", "2026-04-04", 42500, activity_id=4)
+    planned = db.add_race("Next one", "2026-06-01", 21097.5)
+    db.add_race(
+        "City Marathon (renamed)", "2026-04-04", 42500, activity_id=4
+    )  # same activity: no second race
+    assert len(db.races()) == 2
+    listed = stats.races(db, today=date(2026, 4, 10))
+    assert [r["id"] for r in listed] == [planned, race_id]  # upcoming first
+    assert listed[0]["days_to_go"] == 52 and listed[1]["activity"]["id"] == 4
+
+    prep = stats.race_prep(db, race_id, weeks=6, today=date(2026, 4, 10))
+    weeks = {w["week"]: w for w in prep["weeks"]}
+    assert len(prep["weeks"]) == 6 and weeks[-1]["start"] == "2026-03-28" and weeks[-1]["end"] == "2026-04-03"
+    assert weeks[-2]["distance"] == 30000 and weeks[-5]["distance"] == 20000 and weeks[-1]["runs"] == 1
+    s = prep["summary"]
+    assert s["distance"] == 58000 and s["longest"]["id"] == 2 and s["peak_week"]["week"] == -2
+    assert s["taper"] == pytest.approx(1 - (30000 + 8000) / 2 / 30000)
+
+    future = stats.race_prep(db, planned, weeks=12, today=date(2026, 4, 10))
+    assert any(w["future"] for w in future["weeks"]) and future["summary"]["taper"] is None
+    db.delete_race(planned)
+    assert len(db.races()) == 1
+
+
+def test_form_efficiency(tmp_path):
+    db = Database(tmp_path / "t.db")
+    db.upsert_activities(
+        [
+            _run(1, "2025-10-01", 10000, 3300, hr=150),  # a year ago: 5:30/km at 150 bpm
+            _run(2, "2026-09-20", 10000, 3000, hr=150),  # now: 5:00/km at 150 bpm
+            _run(3, "2026-09-25", 10000, 3000, hr=150),
+            _run(4, "2026-09-28", 10000, 2000, sport="TrailRun", hr=150),  # trail: not counted
+            _run(5, "2026-09-29", 2000, 600, hr=150),  # too short
+            _run(6, "2026-09-30", 10000, 3000),  # no heart rate
+        ]
+    )
+    f = stats.form(db, today=date(2026, 10, 1))
+    assert f["runs"] == 3
+    assert f["now"]["runs"] == 2 and f["now"]["pace_at_hr"] == pytest.approx(300)
+    assert f["year_ago"]["pace_at_hr"] == pytest.approx(330)
+    assert [m["month"] for m in f["monthly"]] == ["2025-10", "2026-09"] and len(f["recent"]) == 2
+
+
+def test_upgrade_from_schema_1_adds_races(tmp_path):
+    path = tmp_path / "old.db"
+    db = Database(path)
+    db.upsert_activities([_run(1, "2026-01-01", 5000, 1500)])
+    with db.connect() as conn:  # make it look like a database created by Trailbook 0.5
+        conn.execute("DROP TABLE races")
+        conn.execute("PRAGMA user_version = 1")
+    upgraded = Database(path)
+    assert upgraded.activity_count() == 1 and upgraded.races() == []
+    with upgraded.connect() as conn:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 2
+
+
+def test_long_preparation_for_an_ultra(tmp_path):
+    db = Database(tmp_path / "t.db")
+    race_id = db.add_race("Ultra", "2027-04-17", 103000)
+    assert len(stats.race_prep(db, race_id, weeks=30, today=date(2026, 10, 10))["weeks"]) == 30
+    assert len(stats.race_prep(db, race_id, weeks=99, today=date(2026, 10, 10))["weeks"]) == 52

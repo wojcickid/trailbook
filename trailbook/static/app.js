@@ -138,9 +138,10 @@ function route(notice) {
   const [view, ...rest] = (location.hash || "#dashboard").slice(1).split("/");
   if (view === "period") readPeriodHash(rest);
   if (view === "year") reviewYear = rest[0] === "all" ? "all" : /^\d{4}$/.test(rest[0] || "") ? +rest[0] : new Date().getFullYear();
-  document.querySelectorAll(".nav a").forEach((a) => a.classList.toggle("on", a.dataset.view === (["period", "year"].includes(view) ? "dashboard" : view)));
+  document.querySelectorAll(".nav a").forEach((a) => a.classList.toggle("on", a.dataset.view === (["period", "year"].includes(view) ? "dashboard" : ["races", "form"].includes(view) ? "records" : view)));
   renderBanner(notice);
-  ({ dashboard: renderDashboard, activities: renderActivities, settings: renderSettings, period: renderPeriod, records: renderRecords, map: renderMap, year: renderYear }[view] || renderDashboard)();
+  ({ dashboard: renderDashboard, activities: renderActivities, settings: renderSettings, period: renderPeriod, records: renderRecords, map: renderMap, year: renderYear,
+    races: () => renderRaces(/^\d+$/.test(rest[0] || "") ? +rest[0] : null), form: renderForm }[view] || renderDashboard)();
 }
 window.addEventListener("hashchange", () => route());
 
@@ -476,9 +477,11 @@ async function showDetail(id, { noMap = false } = {}) {
     <div class="stats num">${tiles.map(([v, k], i) =>
       `<div${i === tiles.length - 1 && tiles.length % 2 ? ' style="grid-column:span 2"' : ""}><b>${esc(v)}</b><span>${esc(t(k))}</span></div>`).join("")}</div>
     ${noMap || !a.distance ? "" : '<div id="detailMap" class="detail-map" hidden></div>'}
+    ${a.distance && a.group !== "swim" ? '<div id="raceToggle" class="race-toggle"></div>' : ""}
     ${a.source === "strava" || a.source === "archive" ? `<a class="strava-link" href="https://www.strava.com/activities/${a.id}" target="_blank" rel="noopener">${esc(t("act.view_on_strava"))}</a>` : ""}
   </div>`;
   if (!noMap && a.distance) detailMap(a);
+  raceButton(a);
   setTimeout(() => heatMap?.invalidateSize(), 0); // on the map view the details column narrows the map
   $("#closeDetail").onclick = () => {
     if (picked) { picked.setStyle(routeStyle); picked = null; }
@@ -935,6 +938,209 @@ async function renderYear() {
   }
 }
 
+// ---------- results: records · races · fitness ----------
+
+// the three sections of the Results tab, switched with chips like the sport groups
+function resultsTabs(current) {
+  return `<div class="chips" role="tablist">${[["records", "nav.records_list"], ["races", "races.title"], ["form", "form.title"]].map(([v, k]) =>
+    `<a class="chip ${v === current ? "on" : ""}" role="tab" href="#${v}">${esc(t(k))}</a>`).join("")}</div>`;
+}
+
+let racesCache = null;
+async function loadRaces(force = false) {
+  if (force || !racesCache) racesCache = (await api("GET", "/api/races")).races;
+  return racesCache;
+}
+const RACE_DISTANCES = [["5k", 5000], ["10k", 10000], ["half", 21097.5], ["marathon", 42195], ["50k", 50000], ["100k", 100000]];
+
+// filter of the race list: classic distances as ranges (a 30 km trail counts as a half, 55 km as 50 km)
+const RACE_BUCKETS = [["5k", 0, 7500], ["10k", 7500, 16000], ["half", 16000, 32000], ["marathon", 32000, 46000], ["50k", 46000, 75000], ["100k", 75000, Infinity]];
+const raceBucket = (m) => RACE_BUCKETS.find(([, lo, hi]) => m >= lo && m < hi)[0];
+let racesFilter = null;
+
+async function renderRaces(raceId) {
+  if (raceId) return renderRacePrep(raceId);
+  const view = $("#view");
+  const all = await loadRaces(true);
+  const counts = {};
+  all.forEach((r) => (counts[raceBucket(r.distance)] = (counts[raceBucket(r.distance)] || 0) + 1));
+  if (!counts[racesFilter]) racesFilter = null;
+  const list = racesFilter ? all.filter((r) => raceBucket(r.distance) === racesFilter) : all;
+  const kmRange = (lo, hi) => (hi === Infinity ? `≥ ${lo / 1000} km` : `${lo / 1000}–${hi / 1000} km`);
+  const filter = Object.keys(counts).length > 1
+    ? `<div class="chips" style="margin-bottom:12px"><button class="chip${racesFilter ? "" : " on"}" data-b="">${esc(t("races.all"))} · ${all.length}</button>${RACE_BUCKETS.filter(([k]) => counts[k])
+        .map(([k, lo, hi]) => `<button class="chip${racesFilter === k ? " on" : ""}" data-b="${k}" title="${kmRange(lo, hi)}">${esc(t(`rec.${k}`))}${hi === Infinity ? "+" : ""} · ${counts[k]}</button>`).join("")}</div>`
+    : "";
+  detailPool = list.map((r) => r.activity).filter(Boolean);
+  const item = (r) => `<a class="race card" href="#races/${r.id}">
+      <span class="when">${r.days_to_go !== null ? `<b>${esc(t("races.in_days", { n: r.days_to_go }))}</b>` : esc(date(r.date))}</span>
+      <span class="nm">${esc(r.name)}<small>${distance(r.distance, 1)}${r.days_to_go !== null ? ` · ${esc(date(r.date))}` : ""}</small></span>
+      <span class="res num">${r.activity ? duration(r.activity.elapsed_time) : ""}</span></a>`;
+  const upcoming = list.filter((r) => r.days_to_go !== null), past = list.filter((r) => r.days_to_go === null);
+  view.innerHTML = `<h1>${esc(t("results.title"))}</h1>${resultsTabs("races")}
+    <div class="grid" style="max-width:860px">
+      ${filter ? `<div>${filter}</div>` : ""}
+      ${upcoming.length ? `<section><h2>${esc(t("races.upcoming"))}</h2><div class="races">${upcoming.map(item).join("")}</div></section>` : ""}
+      <section><h2>${esc(t("races.past"))}</h2>${past.length ? `<div class="races">${past.map(item).join("")}</div>`
+        : `<p class="muted">${esc(t("races.none"))}</p>`}</section>
+      <section class="card"><h3>${esc(t("races.add"))}</h3>
+        <label for="rName">${esc(t("races.name"))}</label><input id="rName" maxlength="120" autocomplete="off">
+        <div class="two"><div><label for="rDate">${esc(t("races.date"))}</label><input id="rDate" type="date"></div>
+          <div><label for="rDist">${esc(t("races.distance_km"))}</label><input id="rDist" inputmode="decimal" autocomplete="off"></div></div>
+        <div class="chips" style="margin-top:8px">${RACE_DISTANCES.map(([k, m]) => `<button class="chip" data-m="${m}">${esc(t(`rec.${k}`))}</button>`).join("")}</div>
+        <div style="margin-top:12px"><button class="primary" id="rAdd">${esc(t("races.add_button"))}</button></div>
+        <div class="msg bad" id="rMsg"></div>
+        <p class="muted" style="font-size:14px;margin-bottom:0">${esc(t("races.mark_hint"))}</p>
+      </section>
+    </div>`;
+  view.querySelectorAll("[data-b]").forEach((b) => (b.onclick = () => { racesFilter = b.dataset.b || null; renderRaces(); }));
+  view.querySelectorAll("[data-m]").forEach((b) => (b.onclick = () => { $("#rDist").value = nf(b.dataset.m / 1000, b.dataset.m % 1000 ? 1 : 0); }));
+  $("#rDate").onclick = (e) => { try { e.target.showPicker(); } catch { /* not supported */ } };
+  $("#rAdd").onclick = async () => {
+    const km = parseFloat($("#rDist").value.replace(",", "."));
+    const body = { name: $("#rName").value.trim(), date: $("#rDate").value, distance: km * 1000 };
+    if (!body.name || !body.date || !(km > 0)) { $("#rMsg").textContent = t("races.invalid"); return; }
+    await api("POST", "/api/races", body);
+    renderRaces();
+  };
+}
+
+const PREP_WEEKS = [8, 12, 16, 20, 24, 30];
+// default build-up by race distance: short races need weeks, ultras need months
+const prepWeeks = (meters) => (meters <= 10500 ? 8 : meters <= 22000 ? 12 : meters <= 43000 ? 16 : meters <= 60000 ? 20 : 24);
+
+async function renderRacePrep(raceId, weeks = null, compareId = null) {
+  const view = $("#view");
+  const list = await loadRaces();
+  weeks ??= prepWeeks(list.find((x) => x.id === raceId)?.distance || 0);
+  const p = await api("GET", `/api/races/${raceId}/prep?weeks=${weeks}`);
+  const other = compareId ? await api("GET", `/api/races/${compareId}/prep?weeks=${weeks}`) : null;
+  const r = p.race, s = p.summary, raceIds = new Set(list.map((x) => x.activity?.id).filter(Boolean));
+  detailPool = [r.activity, s.longest, s.peak_week?.longest, ...p.weeks.map((w) => w.longest)].filter(Boolean);
+  const km = (m) => (units === "imperial" ? m / KM_PER_MI : m) / 1000;
+  const W = 600, H = 190, B = 22, max = Math.max(1, ...p.weeks.map((w) => km(w.distance)), ...(other ? other.weeks.map((w) => km(w.distance)) : []));
+  const bw = W / p.weeks.length, gap = Math.min(12, bw * 0.3), labelEvery = p.weeks.length > 16 ? 2 : 1;
+  const chart = `<svg class="bars" viewBox="0 0 ${W} ${H}" role="img">${p.weeks.map((w, i) => {
+    const h = ((H - B - 14) * km(w.distance)) / max, x = i * bw + gap / 2, y = H - B - h;
+    const o = other?.weeks[i], oh = o ? ((H - B - 14) * km(o.distance)) / max : 0;
+    return `<rect class="${w.future ? "future" : ""}" x="${x}" y="${y}" width="${bw - gap}" height="${Math.max(h, w.distance ? 2 : 0)}" rx="3"><title>${esc(t("races.week_n", { n: -w.week }))}: ${distance(w.distance)}</title></rect>` +
+      (o ? `<rect class="cmp" x="${x + (bw - gap) / 2 - 3}" y="${H - B - oh - 2}" width="6" height="4" rx="2"><title>${esc(other.race.name)}: ${distance(o.distance)}</title></rect>` : "") +
+      (w.distance && p.weeks.length <= 16 ? `<text x="${x + (bw - gap) / 2}" y="${y - 4}" text-anchor="middle">${nf(km(w.distance), 0)}</text>` : "") +
+      ((p.weeks.length - i) % labelEvery === 0 ? `<text x="${x + (bw - gap) / 2}" y="${H - 6}" text-anchor="middle">${w.week}</text>` : "");
+  }).join("")}</svg>`;
+  const tiles = [
+    [distance(s.distance, 0), "races.total"], [distance(s.per_week, 1), "races.per_week"],
+    [s.peak_week ? distance(s.peak_week.distance, 1) : "–", "races.peak"], [s.longest ? distance(s.longest.distance, 1) : "–", "races.longest"],
+    [String(s.runs), "races.runs"], [elevation(s.elevation_gain), "act.elevation"],
+  ];
+  view.innerHTML = `<a href="#races" class="back">‹ ${esc(t("races.title"))}</a>
+    <h1 style="margin-bottom:4px">🏁 ${esc(r.name)}</h1>
+    <p class="muted" style="margin-top:0">${esc(date(r.date))} · ${distance(r.distance, 1)}${r.days_to_go !== null ? ` · <b>${esc(t("races.in_days", { n: r.days_to_go }))}</b>` : ""}
+      ${r.activity ? ` · ${esc(t("races.result"))} <b class="num">${duration(r.activity.elapsed_time)}</b> <button class="link" data-id="${r.activity.id}">${esc(t("races.show"))}</button>` : ""}</p>
+    <div class="prep-bar">
+      <select id="pWeeks" aria-label="${esc(t("races.weeks"))}">${PREP_WEEKS.map((n) => `<option value="${n}">${esc(t("races.weeks_n", { n }))}</option>`).join("")}</select>
+      <select id="pCompare" aria-label="${esc(t("races.compare"))}"><option value="">${esc(t("races.compare_none"))}</option>
+        ${list.filter((x) => x.id !== r.id).map((x) => `<option value="${x.id}">${esc(t("races.compare_with", { name: x.name }))}</option>`).join("")}</select>
+      <button class="danger" id="pDelete">${esc(t("races.delete"))}</button>
+    </div>
+    <div class="grid">
+      <div class="kpis six">${tiles.map(([v, k]) => `<div class="card kpi"><div class="lbl">${esc(t(k))}</div><div class="val num">${v}</div></div>`).join("")}</div>
+      ${s.taper !== null ? `<div class="card muted" style="font-size:14px">${esc(t("races.taper", { pct: Math.round(s.taper * 100) }))}</div>` : ""}
+      <section class="card"><h2>${esc(t("races.weekly"))}${other ? ` <span class="legend-cmp">▬ ${esc(other.race.name)}</span>` : ""}</h2>${chart}</section>
+      <section class="card"><table class="weeks num"><thead><tr><th>${esc(t("races.week"))}</th><th class="r">${esc(t("act.distance"))}</th>
+        <th class="r">${esc(t("act.time"))}</th><th class="r">${esc(t("races.runs"))}</th><th>${esc(t("races.longest"))}</th></tr></thead><tbody>
+        ${[...p.weeks].reverse().map((w) => `<tr class="${w.future ? "future" : ""}"><td>${w.week}<small>${esc(date(w.start, { day: "numeric", month: "short" }))}</small></td>
+          <td class="r">${w.distance ? distance(w.distance, 1) : "–"}</td><td class="r">${w.moving_time ? hours(w.moving_time) : "–"}</td><td class="r">${w.runs || "–"}</td>
+          <td>${w.longest ? `<button class="link" data-id="${w.longest.id}">${raceIds.has(w.longest.id) ? "🏁 " : ""}${distance(w.longest.distance, 1)}</button>` : "–"}</td></tr>`).join("")}</tbody></table></section>
+    </div>
+    <div class="side" id="side"></div>`;
+  $("#pWeeks").value = String(weeks);
+  $("#pCompare").value = compareId ? String(compareId) : "";
+  $("#pWeeks").onchange = (e) => renderRacePrep(raceId, +e.target.value, compareId);
+  $("#pCompare").onchange = (e) => renderRacePrep(raceId, weeks, e.target.value ? +e.target.value : null);
+  $("#pDelete").onclick = async () => {
+    if (!confirm(t("races.delete_confirm"))) return;
+    await api("DELETE", `/api/races/${raceId}`); racesCache = null; location.hash = "#races";
+  };
+  view.querySelectorAll("[data-id]").forEach((el) => (el.onclick = () => showDetail(+el.dataset.id)));
+}
+
+// mark / unmark an activity as a race, from the activity details
+async function raceButton(a) {
+  const box = $("#raceToggle");
+  if (!box) return;
+  const list = await loadRaces();
+  const race = list.find((r) => r.activity_id === a.id);
+  box.innerHTML = race
+    ? `<a href="#races/${race.id}" class="race-on">🏁 ${esc(t("races.is_race"))}</a> <button class="link" id="raceOff">${esc(t("races.unmark"))}</button>`
+    : `<button id="raceOn">🏁 ${esc(t("races.mark"))}</button>`;
+  $("#raceOn")?.addEventListener("click", async () => { await api("POST", "/api/races", { activity_id: a.id }); racesCache = null; raceButton(a); });
+  $("#raceOff")?.addEventListener("click", async () => { await api("DELETE", `/api/races/${race.id}`); racesCache = null; raceButton(a); });
+}
+
+async function renderForm() {
+  const view = $("#view");
+  const f = await api("GET", "/api/form");
+  detailPool = f.recent.map((x) => ({ ...x, group: "run", sport_type: "Run", start_date_local: x.date, moving_time: Math.round(x.pace * x.distance / 1000) }));
+  const pc = (s) => (s ? pace(1000, s, "Run", "run") : "–");
+  const mmssOnly = (s) => pc(s).replace(/ \/.*/, ""); // axis labels: "5:03"; the unit is in the title
+  const cmp = (key, label) => {
+    const x = f[key];
+    const diff = f.now.pace_at_hr && x.pace_at_hr ? f.now.pace_at_hr - x.pace_at_hr : null; // negative: faster now
+    return `<div class="card kpi"><div class="lbl">${esc(t(label))}</div><div class="val num">${pc(x.pace_at_hr)}</div>
+      <div class="sub">${esc(t("form.runs", { n: x.runs }))}${key !== "now" && diff !== null ? ` · <span class="${diff <= 0 ? "up" : "down"}">${diff <= 0 ? "−" : "+"}${Math.abs(Math.round(diff))} s/km</span>` : ""}</div></div>`;
+  };
+  view.innerHTML = `<h1>${esc(t("results.title"))}</h1>${resultsTabs("form")}
+    <p class="muted" style="font-size:14px;margin-top:0">${esc(t("form.note", { hr: f.reference_hr }))}</p>
+    ${!f.runs ? `<div class="card muted">${esc(t("form.empty"))}</div>` : `
+    <div class="grid">
+      <div class="kpis">${cmp("now", "form.now")}${cmp("three_months_ago", "form.3m")}${cmp("year_ago", "form.1y")}
+        <div class="card kpi"><div class="lbl">${esc(t("form.all_runs"))}</div><div class="val num">${f.runs}</div></div></div>
+      <section class="card"><div class="cal-head"><h2>${esc(t("form.trend", { hr: f.reference_hr }))}</h2>
+        <select id="fRange" style="width:auto"><option value="12">${esc(t("form.12m"))}</option><option value="36">${esc(t("form.3y"))}</option><option value="0">${esc(t("form.all"))}</option></select></div>
+        <div id="fTrend"></div><p class="muted" style="font-size:13px;margin-bottom:0">${esc(t("form.trend_note"))}</p></section>
+      <section class="card"><h2>${esc(t("form.scatter"))}</h2><div id="fScatter"></div></section>
+    </div>`}
+    <div class="side" id="side"></div>`;
+  if (!f.runs) return;
+  const drawTrend = (months) => {
+    const items = months ? f.monthly.slice(-months) : f.monthly;
+    const el = $("#fTrend"), W = Math.max(320, el.clientWidth), H = 200, L = 44, B = 22, T = 10;
+    // the scale comes from months with at least 3 runs; a month with one odd run is pinned to the edge
+    const solid = items.filter((m) => m.runs >= 3).map((m) => m.pace_at_hr);
+    const vals = solid.length ? solid : items.map((m) => m.pace_at_hr);
+    const lo = Math.min(...vals), hi = Math.max(...vals), span = hi - lo || 1;
+    const clamp = (v) => Math.min(hi, Math.max(lo, v));
+    const X = (i) => L + (i + 0.5) * ((W - L - 8) / items.length);
+    const Y = (v) => T + ((clamp(v) - lo) / span) * (H - T - B); // faster (smaller) pace is higher on the chart
+    // the line joins the solid months only; months with one or two runs stay as grey dots
+    const pts = items.map((m, i) => (m.runs >= 3 || !solid.length ? `${X(i).toFixed(1)},${Y(m.pace_at_hr).toFixed(1)}` : null)).filter(Boolean).join(" ");
+    const step = Math.ceil(items.length / Math.max(2, Math.floor((W - L) / 46))); // a label every ~46 px
+    el.innerHTML = `<svg class="trend" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">
+      ${[lo, (lo + hi) / 2, hi].map((v) => `<text x="${L - 6}" y="${Y(v) + 4}" text-anchor="end">${mmssOnly(v)}</text><line x1="${L}" x2="${W - 8}" y1="${Y(v)}" y2="${Y(v)}"/>`).join("")}
+      <polyline points="${pts}"/>
+      ${items.map((m, i) => `<circle cx="${X(i)}" cy="${Y(m.pace_at_hr)}" r="${m.runs >= 3 ? 4 : 2.5}" class="${m.runs >= 3 ? "" : "weak"}"><title>${esc(m.month)}: ${pc(m.pace_at_hr)} · ${esc(t("form.runs", { n: m.runs }))}</title></circle>` +
+        (i % step === 0 ? `<text x="${X(i)}" y="${H - 6}" text-anchor="middle">${esc(m.month.slice(2).replace("-", "."))}</text>` : "")).join("")}
+    </svg>`;
+  };
+  const drawScatter = () => {
+    const el = $("#fScatter"), W = Math.max(320, el.clientWidth), H = 220, L = 44, B = 30, T = 10;
+    if (!f.recent.length) { el.innerHTML = `<p class="muted">${esc(t("form.no_recent"))}</p>`; return; }
+    const hrs = f.recent.map((x) => x.hr), paces = f.recent.map((x) => x.pace);
+    const h0 = Math.min(...hrs) - 3, h1 = Math.max(...hrs) + 3, p0 = Math.min(...paces) - 10, p1 = Math.max(...paces) + 10;
+    const X = (hr) => L + ((hr - h0) / (h1 - h0)) * (W - L - 10), Y = (p) => T + ((p - p0) / (p1 - p0)) * (H - T - B);
+    el.innerHTML = `<svg class="trend" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">
+      ${[p0 + 10, (p0 + p1) / 2, p1 - 10].map((v) => `<text x="${L - 6}" y="${Y(v) + 4}" text-anchor="end">${mmssOnly(v)}</text><line x1="${L}" x2="${W - 10}" y1="${Y(v)}" y2="${Y(v)}"/>`).join("")}
+      ${[Math.ceil(h0 / 10) * 10, Math.round((h0 + h1) / 20) * 10, Math.floor(h1 / 10) * 10].map((h) => `<text x="${X(h)}" y="${H - 10}" text-anchor="middle">${h}</text>`).join("")}
+      ${f.recent.map((x) => `<circle class="dot" data-id="${x.id}" cx="${X(x.hr)}" cy="${Y(x.pace)}" r="5"><title>${esc(x.name)} · ${esc(date(x.date))}: ${pc(x.pace)}, ${Math.round(x.hr)} ${esc(t("form.bpm"))}</title></circle>`).join("")}
+    </svg>`;
+    el.querySelectorAll("circle[data-id]").forEach((c) => (c.onclick = () => showDetail(+c.dataset.id)));
+  };
+  $("#fRange").onchange = (e) => drawTrend(+e.target.value);
+  drawTrend(12);
+  drawScatter();
+}
+
 // ---------- period summary: opened from the dashboard tiles ----------
 
 let per = { kind: "week", anchor: null, group: null };
@@ -1101,8 +1307,8 @@ async function renderRecords() {
       ${big ? `<span class="m">${distanceOf(a.distance, a.group, 2)} · ${esc(t("rec.moving", { time: duration(a.moving_time) }))}</span>
         <span class="m">${icon(a.sport_type)} ${esc(a.name)}</span>` : ""}
     </button>`;
-  view.innerHTML = `<h1>${esc(t("rec.title"))}</h1>
-    <p class="muted" style="margin-top:-6px;font-size:14px">${esc(t("rec.note"))}</p>
+  view.innerHTML = `<h1>${esc(t("results.title"))}</h1>${resultsTabs("records")}
+    <p class="muted" style="margin-top:0;font-size:14px">${esc(t("rec.note"))}</p>
     <div class="acts-wrap">
       <div class="records">${distances.length ? distances.map((d) => `
         <section class="card rec">

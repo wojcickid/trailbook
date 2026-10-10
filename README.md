@@ -30,16 +30,21 @@ No accounts, no cloud, no tracking.
 - **Activities**: a list on phones; a sortable table with a detail panel on wide screens.
 - **Heatmap**: all your routes on one map, filtered by sport and year – the paths you use most glow
   brightest. Click a route for its details; each activity also shows a small map of its route.
-- **Records**: running personal bests for 5 km, 10 km, half marathon, marathon, 50 km and 100 km, with
-  the best of the last 12 months, the best of every year and the fastest five.
+- **Results**:
+  - *Records*: running personal bests for 5 km, 10 km, half marathon, marathon, 50 km and 100 km, with
+    the best of the last 12 months, the best of every year and the fastest five.
+  - *Races*: mark a run as a race (or add a planned one) and see the weeks before it – volume per week,
+    peak week, longest run, taper – compared with the build-up to another race. The list filters by
+    distance (5 km, 10 km, half, marathon, 50 km, 100 km+).
+  - *Fitness*: pace at 150 bpm from road runs with heart rate, per month and now vs. 3 months and a year
+    ago, plus pace against heart rate for the last 90 days.
 - **Two layouts**: one column with bottom tabs on phones, a sidebar and a grid on desktops.
 - **English and Polish**, metric and imperial units, light and dark theme.
 - **Two ways in**: import the free Strava archive (ZIP), or connect through the Strava API for automatic
   updates (requires a Strava subscription, see below). A setup wizard guides you – no config files.
 - **Demo mode**: try everything with generated data, without a Strava account.
 
-Planned: best efforts within longer runs, parkrun timeline, race preparation,
-fitness trend (pace vs heart rate), shoe mileage.
+Planned: best efforts within longer runs, parkrun timeline, shoe mileage.
 
 ## Quick start
 

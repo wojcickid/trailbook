@@ -6,6 +6,21 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Results tab (formerly Records) with three sections: Records, Races and Fitness.
+- Races: mark a run as a race from its details ("That was a race") or add a planned race (name, date,
+  distance). Race preparation shows 8 to 30 weeks before the race (by default from 8 for a 10 km race
+  to 24 for an ultra): distance, time, runs and the longest run per week, totals, peak week, taper, and
+  the build-up of another race for comparison.
+  Planned races count down the days. The list filters by distance ranges named after classic distances
+  (5 km, 10 km, half, marathon, 50 km, 100 km+), so a 30 km trail race counts as a half.
+- Fitness: pace at 150 bpm (from metres per heartbeat) for road runs of at least 3 km with heart rate,
+  per month with months of few runs marked, now vs. 3 months and a year ago, and pace against heart rate
+  for the last 90 days; points open the run.
+
+### Changed
+- Database schema version 2: a `races` table (created automatically on start, existing data unchanged).
+
 ## [0.5.1] - 2026-10-10
 
 ### Added

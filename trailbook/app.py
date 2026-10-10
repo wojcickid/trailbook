@@ -273,6 +273,46 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
             raise HTTPException(404, "no such year")
         return stats.year_review(db, int(year))
 
+    class RaceIn(BaseModel):
+        name: str = Field(default="", max_length=120)
+        date: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+        distance: float | None = Field(default=None, gt=0, lt=1_000_000)
+        activity_id: int | None = None
+
+    @app.get("/api/races")
+    def get_races() -> dict[str, Any]:
+        return {"races": stats.races(db)}
+
+    @app.post("/api/races")
+    def add_race(body: RaceIn) -> dict[str, Any]:
+        """A past race from its activity (name, date and distance taken from it) or a planned one."""
+        if body.activity_id is not None:
+            act = stats.activity(db, body.activity_id)
+            if not act:
+                raise HTTPException(404, "no such activity")
+            name, day, meters = body.name or act["name"], act["start_date_local"][:10], act["distance"]
+        else:
+            if not (body.name.strip() and body.date and body.distance):
+                raise HTTPException(422, "name, date and distance are required")
+            name, day, meters = body.name.strip(), body.date, body.distance
+        return {"id": db.add_race(name, day, meters, body.activity_id)}
+
+    @app.delete("/api/races/{race_id}")
+    def delete_race(race_id: int) -> dict[str, bool]:
+        db.delete_race(race_id)
+        return {"ok": True}
+
+    @app.get("/api/races/{race_id}/prep")
+    def get_race_prep(race_id: int, weeks: int = 12) -> dict[str, Any]:
+        prep = stats.race_prep(db, race_id, weeks)
+        if not prep:
+            raise HTTPException(404, "no such race")
+        return prep
+
+    @app.get("/api/form")
+    def get_form() -> dict[str, Any]:
+        return stats.form(db)
+
     @app.get("/api/heatmap")
     def get_heatmap(group: str = sports.ALL, year: int | None = None) -> dict[str, Any]:
         return stats.heatmap(db, group, year)

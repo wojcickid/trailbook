@@ -238,3 +238,25 @@ def test_calendar_and_year_endpoints(client):
     assert client.get(f"/api/year/{year + 1}").status_code == 404
     assert client.get("/api/year/all").json()["year"] is None
     assert client.get("/api/year/nonsense").status_code == 404
+
+
+def test_races_and_form_endpoints(client):
+    client.post("/api/setup/demo")
+    longest = client.get("/api/activities?group=run&sort=distance&limit=1").json()["items"][0]
+    race = client.post("/api/races", json={"activity_id": longest["id"]}).json()["id"]
+    assert (
+        client.post(
+            "/api/races", json={"name": "Planned", "date": "2030-05-01", "distance": 10000}
+        ).status_code
+        == 200
+    )
+    assert client.post("/api/races", json={"name": "", "date": "2030-05-01"}).status_code == 422
+    assert client.post("/api/races", json={"activity_id": 1}).status_code == 404
+    races = client.get("/api/races").json()["races"]
+    assert races[0]["name"] == "Planned" and races[1]["activity"]["id"] == longest["id"]
+    prep = client.get(f"/api/races/{race}/prep?weeks=8").json()
+    assert len(prep["weeks"]) == 8 and prep["summary"]["runs"] > 0
+    assert client.get("/api/races/999/prep").status_code == 404
+    assert client.delete(f"/api/races/{race}").json() == {"ok": True}
+    form = client.get("/api/form").json()
+    assert form["runs"] > 0 and form["monthly"] and form["reference_hr"] == 150

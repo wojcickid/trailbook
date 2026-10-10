@@ -6,7 +6,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 ACTIVITY_COLUMNS = (
     "id",
@@ -71,6 +71,19 @@ class Database:
                     CREATE INDEX IF NOT EXISTS idx_activities_start ON activities(start_date_local);
                     """
                 )
+            if version < 2:
+                # races: past ones point at their activity, future ones only have a date and distance
+                conn.executescript(
+                    """
+                    CREATE TABLE IF NOT EXISTS races (
+                        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                        name        TEXT NOT NULL,
+                        date        TEXT NOT NULL,   -- YYYY-MM-DD, local
+                        distance    REAL NOT NULL,   -- metres
+                        activity_id INTEGER UNIQUE   -- NULL for a race that has not happened yet
+                    );
+                    """
+                )
             conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
     # --- settings -----------------------------------------------------------------------------
@@ -125,9 +138,29 @@ class Database:
             rows = conn.execute("SELECT id FROM activities WHERE summary_polyline IS NOT NULL")
             return frozenset(r[0] for r in rows)
 
+    # --- races --------------------------------------------------------------------------------
+
+    def races(self) -> list[dict[str, Any]]:
+        with self.connect() as conn:
+            return [dict(r) for r in conn.execute("SELECT * FROM races ORDER BY date DESC, id DESC")]
+
+    def add_race(self, name: str, day: str, distance: float, activity_id: int | None = None) -> int:
+        with self.connect() as conn:
+            cur = conn.execute(
+                "INSERT INTO races (name, date, distance, activity_id) VALUES (?, ?, ?, ?) "
+                "ON CONFLICT(activity_id) DO UPDATE SET name = excluded.name",
+                (name, day, distance, activity_id),
+            )
+            return cur.lastrowid
+
+    def delete_race(self, race_id: int) -> None:
+        with self.connect() as conn:
+            conn.execute("DELETE FROM races WHERE id = ?", (race_id,))
+
     def clear_activities(self) -> None:
         with self.connect() as conn:
             conn.execute("DELETE FROM activities")
+            conn.execute("DELETE FROM races")
 
     def activity_count(self) -> int:
         with self.connect() as conn:

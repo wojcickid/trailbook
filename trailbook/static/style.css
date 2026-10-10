@@ -166,6 +166,42 @@ svg.cal rect { cursor: pointer; }
 .yrec .pb { color: var(--warn); font-weight: 700; font-size: 13px; }
 .year-link { display: inline-block; margin: -4px 0 12px; font-weight: 700; text-decoration: none; }
 
+/* results: races and fitness */
+a.chip { text-decoration: none; color: var(--text); border: 1px solid var(--line); background: var(--card); display: inline-block; }
+a.chip.on { color: var(--on-accent); }
+.races { display: grid; gap: 8px; }
+.race { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; gap: 12px; align-items: center; text-decoration: none; color: var(--text); padding: 12px 14px; }
+.race:hover { border-color: var(--accent); }
+.race .when { font-size: 14px; color: var(--muted); }
+.race .when b { color: var(--accent); }
+.race .nm { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.race .nm small { display: block; font-weight: 400; color: var(--muted); font-size: 13px; }
+.race .res { font-weight: 700; }
+.prep-bar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+.prep-bar select { width: auto; }
+.prep-bar .danger { margin-left: auto; }
+button.link { border: 0; background: none; padding: 0; color: var(--accent); font-weight: 600; cursor: pointer; text-decoration: underline; }
+svg.bars rect.future { fill: var(--line); }
+svg.bars rect.cmp { fill: var(--warn); }
+.legend-cmp { color: var(--warn); font-size: 13px; font-weight: 600; margin-left: 8px; }
+table.weeks { width: 100%; border-collapse: collapse; font-size: 14px; }
+table.weeks th { text-align: left; color: var(--muted); font-weight: 600; font-size: 12px; padding: 6px; border-bottom: 1px solid var(--line); }
+table.weeks td { padding: 7px 6px; border-bottom: 1px solid var(--line); }
+table.weeks .r { text-align: right; }
+table.weeks td small { color: var(--muted); margin-left: 8px; }
+table.weeks tr.future td { color: var(--muted); }
+.race-toggle { margin: 4px 0 12px; }
+.race-toggle .race-on { font-weight: 700; text-decoration: none; margin-right: 8px; }
+svg.trend { display: block; max-width: 100%; }
+svg.trend text { font-size: 11px; fill: var(--muted); }
+svg.trend line { stroke: var(--line); }
+svg.trend polyline { fill: none; stroke: var(--accent); stroke-width: 2.5; }
+svg.trend circle { fill: var(--accent); }
+svg.trend circle.weak { fill: var(--muted); opacity: .6; }
+svg.trend circle.dot { fill: var(--accent); opacity: .65; cursor: pointer; }
+svg.trend circle.dot:hover { opacity: 1; }
+@media (max-width: 899px) { .race { grid-template-columns: 84px minmax(0, 1fr) auto; } }
+
 /* sport group chips */
 .chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; margin-bottom: 4px; scrollbar-width: none; }
 .chip { flex: none; border-radius: 999px; padding: 7px 14px; font-weight: 600; font-size: 14px; }

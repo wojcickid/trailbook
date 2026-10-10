@@ -559,3 +559,162 @@ def year_review(db: Database, year: int | None, today: date | None = None) -> di
         "highest": max(moving, key=lambda a: a["elevation_gain"]) if moving else None,
         "records": year_records,
     }
+
+
+# --- races and race preparation ----------------------------------------------------------------
+
+
+def _activity_summary(db: Database, activity_id: int | None) -> dict[str, Any] | None:
+    return activity(db, activity_id) if activity_id else None
+
+
+def races(db: Database, today: date | None = None) -> list[dict[str, Any]]:
+    """Marked races (past, with their activity) and planned ones (future, with a countdown)."""
+    today = today or date.today()
+    out = []
+    for race in db.races():
+        day = date.fromisoformat(race["date"])
+        act = _activity_summary(db, race["activity_id"])
+        if act:
+            act.pop("summary_polyline", None)
+        out.append({**race, "activity": act, "days_to_go": (day - today).days if day >= today else None})
+    # upcoming first (soonest first), then past ones (latest first, as db.races() returns them)
+    upcoming = sorted((r for r in out if r["days_to_go"] is not None), key=lambda r: r["days_to_go"])
+    return upcoming + [r for r in out if r["days_to_go"] is None]
+
+
+def race_prep(
+    db: Database, race_id: int, weeks: int = 12, today: date | None = None
+) -> dict[str, Any] | None:
+    """The weeks before a race: running volume per week (week -1 is the 7 days before race day), the
+    longest runs, totals and the taper (last two weeks compared with the peak week)."""
+    today = today or date.today()
+    race = next((r for r in races(db, today) if r["id"] == race_id), None)
+    if not race:
+        return None
+    weeks = max(4, min(weeks, 52))
+    race_day = date.fromisoformat(race["date"])
+    where, params = sports.sql_filter("run")
+    rows_out = []
+    with db.connect() as conn:
+        for i in range(weeks, 0, -1):
+            start, end = race_day - timedelta(days=7 * i), race_day - timedelta(days=7 * (i - 1) + 1)
+            runs = [
+                _with_group(dict(r))
+                for r in conn.execute(
+                    "SELECT id, name, sport_type, start_date_local, distance, moving_time, elapsed_time, "
+                    f"elevation_gain FROM activities WHERE {where} AND start_date_local >= ? "
+                    "AND start_date_local < ? ORDER BY distance DESC",
+                    (*params, start.isoformat(), (end + timedelta(days=1)).isoformat()),
+                )
+            ]
+            if race["activity_id"]:
+                runs = [r for r in runs if r["id"] != race["activity_id"]]
+            rows_out.append(
+                {
+                    "week": -i,
+                    "start": start.isoformat(),
+                    "end": end.isoformat(),
+                    "future": start > today,
+                    "runs": len(runs),
+                    "distance": sum(r["distance"] for r in runs),
+                    "moving_time": sum(r["moving_time"] for r in runs),
+                    "elevation_gain": sum(r["elevation_gain"] for r in runs),
+                    "longest": runs[0] if runs else None,
+                }
+            )
+    done = [w for w in rows_out if not w["future"]]
+    peak = max(done, key=lambda w: w["distance"]) if done else None
+    last_two = rows_out[-2:]
+    taper = None
+    if peak and peak["distance"] and all(not w["future"] for w in last_two):
+        taper = 1 - (sum(w["distance"] for w in last_two) / 2) / peak["distance"]
+    longest = max((w["longest"] for w in done if w["longest"]), key=lambda r: r["distance"], default=None)
+    total = sum(w["distance"] for w in done)
+    return {
+        "race": race,
+        "weeks": rows_out,
+        "summary": {
+            "distance": total,
+            "per_week": total / len(done) if done else 0,
+            "moving_time": sum(w["moving_time"] for w in done),
+            "elevation_gain": sum(w["elevation_gain"] for w in done),
+            "runs": sum(w["runs"] for w in done),
+            "peak_week": peak,
+            "longest": longest,
+            "taper": taper,
+        },
+    }
+
+
+# --- fitness: pace against heart rate ----------------------------------------------------------
+
+FORM_TYPES = ("Run",)  # trail and treadmill paces say little about fitness
+FORM_MIN_DISTANCE = 3000
+FORM_MIN_TIME = 900
+REFERENCE_HR = 150
+
+
+def _median(values: list[float]) -> float | None:
+    if not values:
+        return None
+    ordered = sorted(values)
+    mid = len(ordered) // 2
+    return ordered[mid] if len(ordered) % 2 else (ordered[mid - 1] + ordered[mid]) / 2
+
+
+def form(db: Database, today: date | None = None) -> dict[str, Any]:
+    """Running efficiency: metres covered per heartbeat (speed / average heart rate) for road runs with a
+    heart rate. Rising means fitter; ``pace_at_hr`` turns it into the pace at 150 bpm."""
+    today = today or date.today()
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT id, name, sport_type, start_date_local, distance, moving_time, average_heartrate "
+            f"FROM activities WHERE sport_type IN ({', '.join('?' * len(FORM_TYPES))}) AND distance >= ? "
+            "AND moving_time >= ? AND average_heartrate BETWEEN 90 AND 210 ORDER BY start_date_local",
+            (*FORM_TYPES, FORM_MIN_DISTANCE, FORM_MIN_TIME),
+        ).fetchall()
+    runs = []
+    for r in rows:
+        speed = r["distance"] / r["moving_time"] * 60  # metres per minute
+        runs.append(
+            {
+                "id": r["id"],
+                "name": r["name"],
+                "date": r["start_date_local"][:10],
+                "distance": r["distance"],
+                "hr": r["average_heartrate"],
+                "pace": r["moving_time"] / (r["distance"] / 1000),  # s/km
+                "ef": speed / r["average_heartrate"],
+            }
+        )
+
+    def window(days_ago: int, width: int = 30) -> dict[str, Any]:
+        """Median efficiency of the runs in a window centred ``days_ago`` days back (or ending today)."""
+        end = today - timedelta(days=max(0, days_ago - width // 2))
+        start = end - timedelta(days=width)
+        picked = [x["ef"] for x in runs if start.isoformat() < x["date"] <= end.isoformat()]
+        ef = _median(picked)
+        return {"ef": ef, "runs": len(picked), "pace_at_hr": 1000 / (ef * REFERENCE_HR) * 60 if ef else None}
+
+    months: dict[str, list[float]] = {}
+    for x in runs:
+        months.setdefault(x["date"][:7], []).append(x["ef"])
+    recent_from = (today - timedelta(days=90)).isoformat()
+    return {
+        "reference_hr": REFERENCE_HR,
+        "runs": len(runs),
+        "now": window(0),
+        "three_months_ago": window(90),
+        "year_ago": window(365),
+        "monthly": [
+            {
+                "month": m,
+                "ef": _median(v),
+                "runs": len(v),
+                "pace_at_hr": 1000 / (_median(v) * REFERENCE_HR) * 60,
+            }
+            for m, v in sorted(months.items())
+        ],
+        "recent": [x for x in runs if x["date"] >= recent_from],
+    }
