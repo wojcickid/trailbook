@@ -531,6 +531,10 @@ const MAP_STYLES = {
   grey: { filter: "grayscale(1) brightness(1.04) contrast(.88)", color: "#d6336c" },
   light: { filter: "none", color: "#d6336c" },
   dark: { filter: "invert(1) hue-rotate(180deg) brightness(.85) contrast(.95)", color: "#ff5c93" },
+  // no tiles at all: land, coasts and country borders drawn from Natural Earth, so routes stand out most
+  // fixed colours, independent of the light/dark theme of the page (like the tile styles)
+  borders: { filter: "none", color: "#d6336c", vector: { land: "#ffffff", sea: "#e8edf0", line: "#8f9aa1" } },
+  borders_dark: { filter: "none", color: "#ff5c93", vector: { land: "#1e2421", sea: "#121614", line: "#5f6b65" } },
   topo: {
     filter: "none", color: "#c2255c", maxZoom: 17,
     tiles: "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png",
@@ -542,16 +546,41 @@ function mapStyleName() {
   return "grey";
 }
 let ROUTE_COLOR = MAP_STYLES[mapStyleName()].color;
+let bordersData = null; // loaded once, only when the borders style is used
 function setTiles(L, map, name) {
   const style = MAP_STYLES[name];
   if (map._trailbookTiles) map._trailbookTiles.remove();
+  map._trailbookTiles = null;
+  map.getPane("tilePane").style.filter = style.filter;
+  map.getContainer().style.background = style.vector ? style.vector.sea : "";
+  if (map._trailbookBorders) {
+    map._trailbookBorders.remove();
+    map._trailbookBordersRenderer.remove(); // the canvas would otherwise stay in the pane
+    map._trailbookBorders = map._trailbookBordersRenderer = null;
+  }
+  if (style.vector) { showBorders(L, map, style.vector); return; }
   map._trailbookTiles = L.tileLayer(style.tiles || status.map.tiles, {
     attribution: style.attribution || status.map.attribution, maxZoom: style.maxZoom || 19,
   }).addTo(map);
-  map.getPane("tilePane").style.filter = style.filter;
+}
+async function showBorders(L, map, colors) {
+  if (!map.getPane("borders")) map.createPane("borders").style.zIndex = 250; // under the routes
+  if (!bordersData) {
+    bordersData = fetch(`/static/vendor/naturalearth/countries-50m.geojson?v=${document.documentElement.dataset.version}`)
+      .then((r) => r.json());
+  }
+  const data = await bordersData;
+  if (MAP_STYLES[mapStyleName()].vector !== colors || map._trailbookBorders) return; // switched away meanwhile
+  map._trailbookBordersRenderer = L.canvas({ pane: "borders" });
+  map._trailbookBorders = L.geoJSON(data, {
+    pane: "borders", interactive: false, renderer: map._trailbookBordersRenderer,
+    style: { color: colors.line, weight: 0.8, opacity: 0.8, fillColor: colors.land, fillOpacity: 1 },
+    attribution: 'Borders: <a href="https://www.naturalearthdata.com">Natural Earth</a>',
+  }).addTo(map);
 }
 function baseMap(L, el, options = {}) {
-  const map = L.map(el, { preferCanvas: true, attributionControl: true, ...options });
+  // maxZoom on the map itself: the borders style has no tile layer that would set it
+  const map = L.map(el, { preferCanvas: true, attributionControl: true, maxZoom: 19, ...options });
   setTiles(L, map, mapStyleName());
   return map;
 }
@@ -670,7 +699,7 @@ async function drawRoutes(L, keepView, data) {
       L.DomEvent.stopPropagation(e); // a click on empty map closes the details (below)
       if (picked) picked.setStyle(routeStyle);
       picked = line;
-      line.setStyle({ color: mapStyleName() === "dark" ? "#7aa2ff" : "#1d4ed8", weight: 5, opacity: 1 }).bringToFront();
+      line.setStyle({ color: ["dark", "borders_dark"].includes(mapStyleName()) ? "#7aa2ff" : "#1d4ed8", weight: 5, opacity: 1 }).bringToFront();
       const a = await api("GET", `/api/activity/${r.id}`);
       detailPool = [a];
       showDetail(a.id, { noMap: true });
@@ -716,7 +745,7 @@ async function detailMap(a) {
   el.hidden = false;
   const pts = decodePolyline(a.summary_polyline);
   const map = baseMap(L, el, { zoomControl: false, scrollWheelZoom: false });
-  const line = L.polyline(pts, { color: mapStyleName() === "dark" ? "#7aa2ff" : "#1d4ed8", weight: 4 }).addTo(map);
+  const line = L.polyline(pts, { color: ["dark", "borders_dark"].includes(mapStyleName()) ? "#7aa2ff" : "#1d4ed8", weight: 4 }).addTo(map);
   map.fitBounds(line.getBounds(), { padding: [12, 12] });
 }
 

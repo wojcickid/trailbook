@@ -198,5 +198,7 @@
   "year.all_title": "Wszystko w liczbach",
   "year.per_year": "Czas w latach",
   "year.best_year": "Najaktywniejszy rok: {y}",
-  "year.records_all": "Rekordy życiowe"
+  "year.records_all": "Rekordy życiowe",
+  "map.style.borders": "Mapa granic",
+  "map.style.borders_dark": "Mapa granic ciemna"
 }

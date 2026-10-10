@@ -136,5 +136,6 @@ Szczegóły w [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Licencja
 
-[MIT](LICENSE). Dołączony kod innych autorów: [Leaflet](https://leafletjs.com) 1.9.4 (BSD-2-Clause,
-`trailbook/static/vendor/leaflet/LICENSE`).
+[MIT](LICENSE). Dołączony kod i dane innych autorów: [Leaflet](https://leafletjs.com) 1.9.4 (BSD-2-Clause,
+`trailbook/static/vendor/leaflet/LICENSE`) oraz granice państw z [Natural Earth](https://www.naturalearthdata.com)
+(domena publiczna, `trailbook/static/vendor/naturalearth/`).

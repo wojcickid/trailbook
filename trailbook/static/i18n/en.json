@@ -198,5 +198,7 @@
   "year.all_title": "All time in numbers",
   "year.per_year": "Time per year",
   "year.best_year": "Most active year: {y}",
-  "year.records_all": "Personal bests"
+  "year.records_all": "Personal bests",
+  "map.style.borders": "Borders only",
+  "map.style.borders_dark": "Borders only, dark"
 }

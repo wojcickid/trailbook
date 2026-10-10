@@ -34,7 +34,7 @@ packages = ["trailbook"]
 version = { attr = "trailbook.__version__" }
 
 [tool.setuptools.package-data]
-trailbook = ["static/*", "static/i18n/*", "static/vendor/leaflet/*"]
+trailbook = ["static/*", "static/i18n/*", "static/vendor/leaflet/*", "static/vendor/naturalearth/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

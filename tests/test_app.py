@@ -142,6 +142,8 @@ def test_frontend_and_health(client):
     )
     assert client.get(f"/static/app.js?v={__version__}").headers["cache-control"] == "no-cache"
     assert client.get("/static/i18n/pl.json").status_code == 200
+    borders = client.get("/static/vendor/naturalearth/countries-50m.geojson").json()
+    assert borders["type"] == "FeatureCollection" and len(borders["features"]) > 200
 
 
 def test_dashboard_and_activities_by_group(client):

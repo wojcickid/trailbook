@@ -113,7 +113,8 @@ ol.top button { display: flex; gap: 12px; width: 100%; border: 0; background: no
 .map-card { padding: 0; overflow: hidden; }
 #heatmap { height: 420px; } /* set to the free screen height by fitMapHeight() */
 .detail-map { height: 220px; border-radius: 12px; margin: 4px 0 14px; overflow: hidden; }
-.leaflet-container { font: inherit; background: var(--bg); }
+/* more specific than leaflet.css (loaded later); the borders styles set their own sea colour inline */
+#heatmap.leaflet-container, .detail-map.leaflet-container { font: inherit; background: var(--bg); }
 /* details of a picked route: a card floating over the map (desktop) or a sheet from the bottom (phone),
    so the map keeps its size and the route stays visible */
 .map-card { position: relative; }

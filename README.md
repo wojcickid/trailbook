@@ -136,5 +136,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
 
 ## License
 
-[MIT](LICENSE). Bundled third-party code: [Leaflet](https://leafletjs.com) 1.9.4 (BSD-2-Clause,
-`trailbook/static/vendor/leaflet/LICENSE`).
+[MIT](LICENSE). Bundled third-party code and data: [Leaflet](https://leafletjs.com) 1.9.4 (BSD-2-Clause,
+`trailbook/static/vendor/leaflet/LICENSE`) and country borders from [Natural Earth](https://www.naturalearthdata.com)
+(public domain, `trailbook/static/vendor/naturalearth/`).
