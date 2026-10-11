@@ -72,6 +72,12 @@ are in UTC; Trailbook converts them to the time zone of your browser. Upload the
 heatmap: routes are read from the activity files in it (GPX, TCX and FIT) in the background, which takes
 a few minutes for thousands of activities.
 
+**Between two archives** you can add activities by hand (Activities → **Add activity**: sport, date,
+distance, time, optionally name, elevation and heart rate). They count everywhere except the heatmap and
+are marked ✍. Settings and the dashboard show up to which day the archive reaches and how many were added
+by hand. When you import a newer archive, activities added by hand up to its last day are removed – the
+real ones take their place, and a race marked on one moves to the real activity.
+
 ### Option 2: Strava API (requires a Strava subscription)
 
 Since July 2026 Strava only shares data with API applications whose **owner has a paid Strava

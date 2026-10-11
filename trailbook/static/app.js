@@ -103,7 +103,7 @@ async function api(method, url, body) {
   const res = await fetch(url, {
     method, headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined,
   });
-  if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status });
+  if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status, body: await res.json().catch(() => null) });
   return res.json();
 }
 
@@ -214,8 +214,10 @@ function bindUpload(onDone) {
       try { body = JSON.parse(xhr.responseText); } catch { /* not JSON: generic message below */ }
       if (xhr.status === 200) {
         msg.className = "msg ok";
-        msg.textContent = t("import.done", { n: body.imported });
-        setTimeout(onDone, 900);
+        msg.textContent = [t("import.done", { n: body.imported }),
+          body.manual_removed ? t("import.manual_removed", { n: body.manual_removed }) : "",
+          body.races_moved ? t("import.races_moved", { n: body.races_moved }) : ""].filter(Boolean).join(" ");
+        setTimeout(onDone, body.manual_removed ? 3500 : 900);
       } else {
         const detail = body.detail || {};
         msg.className = "msg bad";
@@ -353,7 +355,7 @@ function weeklyChart(weeks, d) {
 }
 function activityRow(a) {
   return `<li data-id="${a.id}"><span class="type" aria-hidden="true">${icon(a.sport_type)}</span>
-    <span class="main"><div class="name">${esc(a.name)}</div><div class="meta">${[esc(date(a.start_date_local)), duration(a.moving_time), a.distance ? pace(a.distance, a.moving_time, a.sport_type, a.group) : ""].filter(Boolean).join(" · ")}</div></span>
+    <span class="main"><div class="name">${esc(a.name)}${manualMark(a)}</div><div class="meta">${[esc(date(a.start_date_local)), duration(a.moving_time), a.distance ? pace(a.distance, a.moving_time, a.sport_type, a.group) : ""].filter(Boolean).join(" · ")}</div></span>
     <span class="dist num">${a.distance ? distanceOf(a.distance, a.group) : duration(a.moving_time)}</span></li>`;
 }
 
@@ -368,6 +370,7 @@ async function renderDashboard() {
   view.innerHTML = `
     <div class="grid">
       ${groupChips(d.groups, d.group)}
+      ${sourcesLine()}
       <div class="kpis">
         ${kpi(t("dash.week"), d.week, d, "week")}${kpi(t("dash.month"), d.month, d, "month")}${kpi(t("dash.year"), d.year, d, "year")}
         <button class="card kpi" data-period="all"><div class="lbl">${esc(t("dash.all_time"))} <span aria-hidden="true">›</span></div>
@@ -402,7 +405,7 @@ async function renderDashboard() {
 
 // ---------- activities: list on phone, table + detail panel on desktop ----------
 
-let acts = { items: [], total: 0, sort: "date", order: "desc", group: "all", groups: {} };
+let acts = { items: [], total: 0, sort: "date", order: "desc", group: "all", groups: {}, manual: false };
 let pendingDetail = null;
 let detailPool = []; // activities the detail panel can show: the activity list or the period summary
 
@@ -410,8 +413,10 @@ async function renderActivities() {
   const view = $("#view");
   if (!Object.keys(acts.groups).length) acts.groups = (await api("GET", "/api/activities?limit=1")).groups;
   const paceLabel = { run: "act.pace", walk: "act.pace", swim: "act.pace", ride: "act.speed" }[acts.group] || "act.pace_speed";
-  view.innerHTML = `<h1>${esc(t("act.title"))}</h1>
-    ${groupChips(acts.groups, acts.group)}
+  acts.manual = location.hash === "#activities/manual";
+  view.innerHTML = `<div class="acts-head"><h1>${esc(t(acts.manual ? "manual.list_title" : "act.title"))}</h1>
+      ${canAddManual() ? `<button class="primary add-manual" id="addManual" aria-label="${esc(t("manual.add"))}"><span aria-hidden="true">+</span><span class="lbl"> ${esc(t("manual.add"))}</span></button>` : ""}</div>
+    ${acts.manual ? `<p><a href="#activities">← ${esc(t("manual.show_all"))}</a></p>` : groupChips(acts.groups, acts.group)}
     <div class="acts-wrap with-table">
       <div class="card">
         <ul class="list" id="actList"></ul>
@@ -435,6 +440,7 @@ async function renderActivities() {
     restore();
   }));
   revealChip();
+  $("#addManual")?.addEventListener("click", () => manualForm());
   acts.items = [];
   detailPool = acts.items;
   await loadMore();
@@ -444,13 +450,14 @@ async function renderActivities() {
 }
 
 async function loadMore() {
-  const page = await api("GET", `/api/activities?offset=${acts.items.length}&limit=50&sort=${acts.sort}&order=${acts.order}&group=${acts.group}`);
+  const filter = acts.manual ? "group=all&source=manual" : `group=${acts.group}`;
+  const page = await api("GET", `/api/activities?offset=${acts.items.length}&limit=50&sort=${acts.sort}&order=${acts.order}&${filter}`);
   acts.items.push(...page.items);
   acts.groups = page.groups;
   acts.total = page.total;
   $("#actList").insertAdjacentHTML("beforeend", page.items.map(activityRow).join(""));
   $("#actRows").insertAdjacentHTML("beforeend", page.items.map((a) => `<tr data-id="${a.id}">
-    <td>${esc(date(a.start_date_local))}</td><td class="name">${icon(a.sport_type)} ${esc(a.name)}</td>
+    <td>${esc(date(a.start_date_local))}</td><td class="name">${icon(a.sport_type)} ${esc(a.name)}${manualMark(a)}</td>
     <td class="r">${distanceOf(a.distance, a.group)}</td><td class="r">${duration(a.moving_time)}</td>
     <td class="r">${pace(a.distance, a.moving_time, a.sport_type, a.group)}</td><td class="r">${climb(a)}</td></tr>`).join(""));
   document.querySelectorAll("#actList li, #actRows tr").forEach((el) => (el.onclick = () => showDetail(+el.dataset.id)));
@@ -461,13 +468,14 @@ async function showDetail(id, { noMap = false } = {}) {
   const a = detailPool.find((x) => x.id === id);
   if (!a) return;
   document.querySelectorAll("#actRows tr").forEach((tr) => tr.classList.toggle("on", +tr.dataset.id === id));
-  const hr = a.average_heartrate ? t("act.avg_max", { avg: Math.round(a.average_heartrate), max: Math.round(a.max_heartrate || 0) }) : "";
+  const hr = !a.average_heartrate ? "" : a.max_heartrate ? t("act.avg_max", { avg: Math.round(a.average_heartrate), max: Math.round(a.max_heartrate) })
+    : t("act.avg", { avg: Math.round(a.average_heartrate) });
   // only the tiles that mean something for this activity (a workout has no distance or pace)
   const tiles = [
     a.distance ? [distanceOf(a.distance, a.group, 2), "act.distance"] : null,
     [duration(a.moving_time), "act.time"],
     a.distance ? [pace(a.distance, a.moving_time, a.sport_type, a.group), a.group === "ride" || SPEED_SPORTS.has(a.sport_type) ? "act.speed" : "act.pace"] : null,
-    a.distance && a.group !== "swim" ? [elevation(a.elevation_gain), "act.elevation"] : null,
+    a.distance && a.group !== "swim" && (a.elevation_gain || a.source !== "manual") ? [elevation(a.elevation_gain), "act.elevation"] : null,
     hr ? [hr, "act.heartrate"] : null,
   ].filter(Boolean);
   $("#side").innerHTML = `<div class="detail card" role="dialog" aria-label="${esc(a.name)}">
@@ -476,12 +484,20 @@ async function showDetail(id, { noMap = false } = {}) {
     <h2 style="color:var(--text);font-size:20px;margin-top:6px">${esc(a.name)}</h2>
     <div class="stats num">${tiles.map(([v, k], i) =>
       `<div${i === tiles.length - 1 && tiles.length % 2 ? ' style="grid-column:span 2"' : ""}><b>${esc(v)}</b><span>${esc(t(k))}</span></div>`).join("")}</div>
-    ${noMap || !a.distance ? "" : '<div id="detailMap" class="detail-map" hidden></div>'}
+    ${noMap || !a.distance || a.source === "manual" ? "" : '<div id="detailMap" class="detail-map" hidden></div>'}
     ${a.distance && a.group !== "swim" ? '<div id="raceToggle" class="race-toggle"></div>' : ""}
+    ${a.source === "manual" ? `<div class="manual-box"><p class="muted">✍ ${esc(t("manual.badge"))}</p>
+      <button id="editManual">${esc(t("manual.edit"))}</button> <button class="danger" id="deleteManual">${esc(t("manual.delete"))}</button></div>` : ""}
     ${a.source === "strava" || a.source === "archive" ? `<a class="strava-link" href="https://www.strava.com/activities/${a.id}" target="_blank" rel="noopener">${esc(t("act.view_on_strava"))}</a>` : ""}
   </div>`;
-  if (!noMap && a.distance) detailMap(a);
+  if (!noMap && a.distance && a.source !== "manual") detailMap(a);
   raceButton(a);
+  $("#editManual")?.addEventListener("click", () => manualForm(a));
+  $("#deleteManual")?.addEventListener("click", async () => {
+    if (!confirm(t("manual.delete_confirm"))) return;
+    await api("DELETE", `/api/activities/manual/${a.id}`);
+    await afterManualChange();
+  });
   setTimeout(() => heatMap?.invalidateSize(), 0); // on the map view the details column narrows the map
   $("#closeDetail").onclick = () => {
     if (picked) { picked.setStyle(routeStyle); picked = null; }
@@ -491,6 +507,148 @@ async function showDetail(id, { noMap = false } = {}) {
     $("#side").innerHTML = hint ? `<div class="card muted">${esc(t("act.select"))}</div>` : "";
     document.querySelectorAll("#actRows tr.on").forEach((tr) => tr.classList.remove("on"));
   };
+}
+
+// ---------- activities added by hand (archive mode: between two imports of the Strava archive) ----------
+
+const MANUAL_TYPES = ["Run", "TrailRun", "Walk", "Hike", "Ride", "Swim", "Workout"];
+const canAddManual = () => status.mode === "archive";
+const manualMark = (a) => (a.source === "manual" ? ` <span class="manual-mark" title="${esc(t("manual.marker"))}">✍</span>` : "");
+const sportLabel = (type) => { const s = t(`sport.${type}`); return s[0].toUpperCase() + s.slice(1); };
+// a name like Strava gives: "Morning Run", "Poranny bieg" (Polish adjectives follow the noun's gender)
+function defaultName(type, time, day = null, metres = 0) {
+  if (isParkrun(type, time, day, metres)) return "parkrun";
+  const h = +time.slice(0, 2);
+  const part = h >= 5 && h < 12 ? "morning" : h >= 12 && h < 17 ? "afternoon" : h >= 17 && h < 22 ? "evening" : "night";
+  const gender = strings[`sport.${type}.g`] || "m";
+  const name = t(`daypart.${part}.${gender}`, { sport: t(`sport.${type}`) });
+  return name[0].toUpperCase() + name.slice(1);
+}
+// a run of about 5 km on a Saturday around 9:00 is most likely a parkrun
+function isParkrun(type, time, day, metres) {
+  if (!["Run", "TrailRun"].includes(type) || !day || Math.abs(metres - 5000) > 250) return false;
+  const minutes = +time.slice(0, 2) * 60 + +time.slice(3, 5);
+  return new Date(`${day}T12:00`).getDay() === 6 && Math.abs(minutes - 9 * 60) <= 30;
+}
+// "1:05:30", "45:30" or "45" (minutes) → seconds
+function parseDuration(text) {
+  const parts = text.trim().split(/[:;.,]/).map((p) => (/^\d+$/.test(p) ? +p : NaN));
+  if (!parts.length || parts.length > 3 || parts.some(Number.isNaN)) return null;
+  const [h, m, s] = parts.length === 3 ? parts : parts.length === 2 ? [0, ...parts] : [0, parts[0], 0];
+  const total = h * 3600 + m * 60 + s;
+  return total > 0 ? total : null;
+}
+const parseNumber = (text) => (text.trim() === "" ? null : Number(text.trim().replace(",", ".")));
+const pad = (n) => String(n).padStart(2, "0");
+const inUnits = (m, digits) => +(units === "imperial" ? m / 1000 / KM_PER_MI : m / 1000).toFixed(digits);
+
+function manualForm(a = null) {
+  const now = new Date();
+  const local = a ? a.start_date_local : `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  const swimUnit = () => ($("#mSport").value === "Swim" ? (units === "imperial" ? "yd" : "m") : units === "imperial" ? "mi" : "km");
+  const distValue = !a || !a.distance ? "" : (a.group === "swim" ? Math.round(units === "imperial" ? a.distance * 1.09361 : a.distance) : inUnits(a.distance, 2))
+    .toLocaleString(lang, { maximumFractionDigits: 2, useGrouping: false });
+  const dlg = document.createElement("dialog");
+  dlg.className = "manual-dialog";
+  dlg.innerHTML = `<form method="dialog" novalidate>
+    <h2>${esc(t(a ? "manual.edit_title" : "manual.new"))}</h2>
+    <label for="mSport">${esc(t("manual.sport"))}</label>
+    <select id="mSport">${MANUAL_TYPES.map((s) => `<option value="${s}">${icon(s)} ${esc(sportLabel(s))}</option>`).join("")}</select>
+    <label for="mWhen">${esc(t("manual.when"))}</label>
+    <input id="mWhen" type="datetime-local" required value="${local.slice(0, 16)}">
+    <div class="row2">
+      <div><label for="mDist" id="mDistLbl"></label><input id="mDist" inputmode="decimal" autocomplete="off" value="${distValue}"></div>
+      <div><label for="mDur">${esc(t("manual.duration"))}</label><input id="mDur" inputmode="numeric" autocomplete="off" placeholder="${esc(t("manual.duration_hint"))}" value="${a ? duration(a.moving_time) : ""}"></div>
+    </div>
+    <details ${a && (a.elevation_gain || a.average_heartrate) ? "open" : ""}><summary>${esc(t("manual.more"))}</summary>
+      <label for="mName">${esc(t("manual.name"))}</label><input id="mName" maxlength="120" autocomplete="off">
+      <label for="mElev">${esc(t("manual.elevation", { unit: units === "imperial" ? "ft" : "m" }))}</label>
+      <input id="mElev" inputmode="numeric" autocomplete="off" value="${a?.elevation_gain ? Math.round(units === "imperial" ? a.elevation_gain * 3.28084 : a.elevation_gain) : ""}">
+      <div class="row2">
+        <div><label for="mHr">${esc(t("manual.hr_avg"))}</label><input id="mHr" inputmode="numeric" autocomplete="off" value="${a?.average_heartrate ? Math.round(a.average_heartrate) : ""}"></div>
+        <div><label for="mHrMax">${esc(t("manual.hr_max"))}</label><input id="mHrMax" inputmode="numeric" autocomplete="off" value="${a?.max_heartrate ? Math.round(a.max_heartrate) : ""}"></div>
+      </div>
+    </details>
+    <div class="msg bad" id="mMsg" role="alert"></div>
+    <div class="dialog-buttons"><button type="button" id="mCancel">${esc(t("manual.cancel"))}</button><button class="primary" id="mSave">${esc(t("manual.save"))}</button></div>
+  </form>`;
+  document.body.append(dlg);
+  const sport = $("#mSport", dlg), name = $("#mName", dlg), when = $("#mWhen", dlg), dur = $("#mDur", dlg);
+  const toMetres = (dist) => (!dist ? 0 : sport.value === "Swim" ? (units === "imperial" ? dist / 1.09361 : dist) : dist * 1000 * (units === "imperial" ? KM_PER_MI : 1));
+  sport.value = a ? a.sport_type : "Run";
+  if (a) name.value = a.name;
+  const refresh = () => {
+    $("#mDistLbl", dlg).textContent = t("manual.distance", { unit: swimUnit() });
+    const value = when.value;
+    name.placeholder = defaultName(sport.value, value.slice(11, 16) || "12:00", value.slice(0, 10) || null, toMetres(parseNumber($("#mDist", dlg).value)));
+  };
+  sport.onchange = refresh; when.oninput = refresh; when.onchange = refresh; $("#mDist", dlg).oninput = refresh;
+  // a tap anywhere in the field opens the date and time picker (some browsers react only to the icon)
+  when.onclick = () => { try { when.showPicker(); } catch { /* not supported: typing still works */ } };
+  // phone number pads often have ";" or "," instead of ":"
+  dur.oninput = () => { const v = dur.value.replace(/[;,]/g, ":"); if (v !== dur.value) dur.value = v; };
+  refresh();
+  dlg.addEventListener("close", () => dlg.remove());
+  $("#mCancel", dlg).onclick = () => dlg.close();
+  dlg.showModal();
+  if (!a) $("#mDist", dlg).focus();
+
+  $("form", dlg).onsubmit = async (e) => {
+    e.preventDefault();
+    const msg = $("#mMsg", dlg);
+    if (!when.value) { msg.textContent = t("manual.error.date"); return; }
+    const seconds = parseDuration(dur.value);
+    const dist = parseNumber($("#mDist", dlg).value);
+    if (dist === null ? sport.value !== "Workout" : !(dist >= 0)) { msg.textContent = t("manual.error.distance"); return; }
+    if (!seconds) { msg.textContent = t("manual.error.duration"); return; }
+    const metres = toMetres(dist);
+    const elev = parseNumber($("#mElev", dlg).value), hr = parseNumber($("#mHr", dlg).value), hrMax = parseNumber($("#mHrMax", dlg).value);
+    const body = {
+      sport_type: sport.value, start: when.value.slice(0, 16),
+      tz: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC", distance: metres, moving_time: seconds,
+      name: name.value.trim() || name.placeholder,
+      elevation_gain: elev === null ? null : units === "imperial" ? elev / 3.28084 : elev,
+      average_heartrate: hr, max_heartrate: hrMax,
+    };
+    $("#mSave", dlg).disabled = true;
+    try {
+      const saved = await api(a ? "PUT" : "POST", a ? `/api/activities/manual/${a.id}` : "/api/activities/manual", body);
+      dlg.close();
+      await afterManualChange(saved.id);
+    } catch (err) {
+      $("#mSave", dlg).disabled = false;
+      const code = err.body?.detail?.code;
+      msg.textContent = t(code === "future" ? "manual.error.future" : "manual.error.generic");
+    }
+  };
+}
+
+// after adding, editing or deleting: fresh counts everywhere, the list again, the saved activity opened
+async function afterManualChange(openId = null) {
+  status = await api("GET", "/api/status");
+  acts = { ...acts, groups: {} };
+  racesCache = null;
+  if (openId !== null) pendingDetail = openId;
+  if (location.hash.startsWith("#activities")) renderActivities();
+  else location.hash = "#activities";
+}
+
+// "Archive up to 9 Oct · +3 added by hand" on the dashboard, only while there are any
+function sourcesLine() {
+  const src = status.sources;
+  if (!src || !src.manual_count) return "";
+  const until = src.archive_until ? date(src.archive_until, { day: "numeric", month: "short" }) : "–";
+  return `<a class="sources-line" href="#activities/manual">✍ ${esc(t("src.line", { date: until, n: src.manual_count }))} →</a>`;
+}
+function sourcesCard() {
+  const src = status.sources;
+  if (!src || status.mode !== "archive") return "";
+  const lines = [];
+  if (src.archive_until) lines.push(esc(t("src.archive_until", { date: date(src.archive_until), n: src.archive_count })));
+  lines.push(src.manual_count
+    ? `<a href="#activities/manual">${esc(t("src.manual", { n: src.manual_count, from: date(src.manual_from, { day: "numeric", month: "short" }), to: date(src.manual_to) }))}</a>`
+    : esc(t("src.manual_none")));
+  return `<p style="font-size:14px">${lines.join("<br>")}</p><p class="muted" style="font-size:13px">${esc(t("src.manual_hint"))}</p>`;
 }
 
 // ---------- map: heatmap of all routes, and a small route map in activity details ----------
@@ -1353,6 +1511,7 @@ function renderSettings() {
       <section class="card">
         <h3>${esc(t("set.import"))}</h3>
         <p class="muted" style="font-size:14px">${esc(t("set.import_hint"))}</p>
+        ${sourcesCard()}
         ${s.last_import ? `<p class="muted" style="font-size:14px">${esc(t("set.last_import", { when: new Date(s.last_import.at * 1000).toLocaleString(lang), n: s.last_import.count }))}</p>` : ""}
         ${uploadWidget()}
       </section>

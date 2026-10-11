@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from trailbook import demo, sports, stats
-from trailbook.db import Database
+from trailbook.db import SCHEMA_VERSION, Database
 
 I18N = Path(__file__).parent.parent / "trailbook" / "static" / "i18n"
 
@@ -402,7 +402,7 @@ def test_form_efficiency(tmp_path):
     assert [m["month"] for m in f["monthly"]] == ["2025-10", "2026-09"] and len(f["recent"]) == 2
 
 
-def test_upgrade_from_schema_1_adds_races(tmp_path):
+def test_upgrade_from_schema_1(tmp_path):
     path = tmp_path / "old.db"
     db = Database(path)
     db.upsert_activities([_run(1, "2026-01-01", 5000, 1500)])
@@ -412,7 +412,9 @@ def test_upgrade_from_schema_1_adds_races(tmp_path):
     upgraded = Database(path)
     assert upgraded.activity_count() == 1 and upgraded.races() == []
     with upgraded.connect() as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
+        indexes = {r[1] for r in conn.execute("PRAGMA index_list(activities)")}
+    assert "idx_activities_source" in indexes  # schema 3
 
 
 def test_long_preparation_for_an_ultra(tmp_path):

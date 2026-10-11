@@ -2,11 +2,11 @@
 
 import json
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 ACTIVITY_COLUMNS = (
     "id",
@@ -65,7 +65,7 @@ class Database:
                         max_heartrate     REAL,
                         summary_polyline  TEXT,
                         gear_id           TEXT,
-                        source            TEXT NOT NULL,   -- 'strava' or 'demo'
+                        source            TEXT NOT NULL,   -- 'strava', 'archive', 'manual' or 'demo'
                         raw               TEXT             -- original API payload, for future features
                     );
                     CREATE INDEX IF NOT EXISTS idx_activities_start ON activities(start_date_local);
@@ -84,6 +84,9 @@ class Database:
                     );
                     """
                 )
+            if version < 3:
+                # activities added by hand (source 'manual', negative ids) until the next archive import
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_activities_source ON activities(source)")
             conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
     # --- settings -----------------------------------------------------------------------------
@@ -156,6 +159,79 @@ class Database:
     def delete_race(self, race_id: int) -> None:
         with self.connect() as conn:
             conn.execute("DELETE FROM races WHERE id = ?", (race_id,))
+
+    # --- activities added by hand -------------------------------------------------------------
+
+    def next_manual_id(self) -> int:
+        """Activities added by hand get negative ids, so they never meet a Strava id."""
+        with self.connect() as conn:
+            lowest = conn.execute("SELECT MIN(id) FROM activities WHERE id < 0").fetchone()[0]
+        return (lowest or 0) - 1
+
+    def delete_manual(self, activity_id: int) -> bool:
+        """Deletes an activity added by hand, and the race marked on it."""
+        with self.connect() as conn:
+            cur = conn.execute("DELETE FROM activities WHERE id = ? AND source = 'manual'", (activity_id,))
+            if cur.rowcount:
+                conn.execute("DELETE FROM races WHERE activity_id = ?", (activity_id,))
+            return bool(cur.rowcount)
+
+    def replace_manual(self, until_day: str, group_of: Callable[[str], str]) -> dict[str, int]:
+        """After an archive import: deletes activities added by hand up to ``until_day`` (YYYY-MM-DD, the
+        last day in the archive), as the archive now has the real ones. A race marked on one of them
+        moves to the archive activity of the same day and sport group with the closest distance; with
+        none, the race stays without an activity."""
+        with self.connect() as conn:
+            manual = conn.execute(
+                "SELECT id, sport_type, start_date_local, distance FROM activities "
+                "WHERE source = 'manual' AND substr(start_date_local, 1, 10) <= ?",
+                (until_day,),
+            ).fetchall()
+            moved = 0
+            for m in manual:
+                race = conn.execute("SELECT id FROM races WHERE activity_id = ?", (m["id"],)).fetchone()
+                if not race:
+                    continue
+                day = m["start_date_local"][:10]
+                candidates = [
+                    c
+                    for c in conn.execute(
+                        "SELECT id, sport_type, distance FROM activities WHERE source != 'manual' "
+                        "AND substr(start_date_local, 1, 10) = ? "
+                        "AND id NOT IN (SELECT activity_id FROM races WHERE activity_id IS NOT NULL)",
+                        (day,),
+                    )
+                    if group_of(c["sport_type"]) == group_of(m["sport_type"])
+                ]
+                best = min(candidates, key=lambda c: abs(c["distance"] - m["distance"]), default=None)
+                if best:
+                    conn.execute(
+                        "UPDATE races SET activity_id = ?, distance = ? WHERE id = ?",
+                        (best["id"], best["distance"], race["id"]),
+                    )
+                    moved += 1
+                else:
+                    conn.execute("UPDATE races SET activity_id = NULL WHERE id = ?", (race["id"],))
+            conn.executemany("DELETE FROM activities WHERE id = ?", [(m["id"],) for m in manual])
+        return {"removed": len(manual), "races_moved": moved}
+
+    def sources(self) -> dict[str, Any]:
+        """Where the data comes from: up to which day the archive reaches, how many were added by hand."""
+        with self.connect() as conn:
+            archive = conn.execute(
+                "SELECT COUNT(*), MAX(start_date_local) FROM activities WHERE source = 'archive'"
+            ).fetchone()
+            manual = conn.execute(
+                "SELECT COUNT(*), MIN(start_date_local), MAX(start_date_local) FROM activities "
+                "WHERE source = 'manual'"
+            ).fetchone()
+        return {
+            "archive_count": archive[0],
+            "archive_until": archive[1],
+            "manual_count": manual[0],
+            "manual_from": manual[1],
+            "manual_to": manual[2],
+        }
 
     def clear_activities(self) -> None:
         with self.connect() as conn:

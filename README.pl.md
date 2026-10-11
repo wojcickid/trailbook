@@ -72,6 +72,12 @@ w archiwum są w UTC; Trailbook przelicza je na strefę czasową Twojej przeglą
 **cały ZIP**: trasy są odczytywane z plików aktywności (GPX, TCX i FIT) w tle, co przy tysiącach aktywności
 trwa kilka minut.
 
+**Między dwoma archiwami** możesz dodawać aktywności ręcznie (Aktywności → **Dodaj aktywność**: sport,
+data, dystans, czas, opcjonalnie nazwa, przewyższenie i tętno). Liczą się wszędzie poza mapą cieplną
+i są oznaczone ✍. Ustawienia i pulpit pokazują, do którego dnia sięga archiwum i ile aktywności dodano
+ręcznie. Po wgraniu nowszego archiwum aktywności dodane ręcznie do dnia jego ostatniej aktywności są
+usuwane – zastępują je prawdziwe, a oznaczony na nich start przechodzi na prawdziwą aktywność.
+
 ### Opcja 2: Strava API (wymaga subskrypcji Strava)
 
 Od lipca 2026 Strava udostępnia dane tylko aplikacjom API, których **właściciel ma płatną subskrypcję

@@ -17,6 +17,8 @@ GROUPS: dict[str, tuple[str, ...]] = {
     "other": (),  # everything else: workouts, yoga, skiing, rowing, ...
 }
 ALL = "all"
+# what an activity added by hand can be (a short list for a quick form)
+MANUAL_TYPES = ("Run", "TrailRun", "Walk", "Hike", "Ride", "Swim", "Workout")
 NAMES = (*GROUPS, ALL)
 # groups measured by distance; "other" and "all" are measured by time
 DISTANCE_GROUPS = ("run", "walk", "ride", "swim")

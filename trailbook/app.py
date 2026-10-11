@@ -6,7 +6,7 @@ import tempfile
 import time
 import zipfile
 from contextlib import asynccontextmanager
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -86,6 +86,7 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
             },
             "athlete": db.get("athlete"),
             "last_import": db.get("last_import"),
+            "sources": db.sources(),
             "activities": db.activity_count(),
             "map": {"tiles": config.map_tiles, "attribution": config.map_attribution},
             "sync": syncer.status(),
@@ -203,6 +204,11 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
             if db.get("mode") == "demo":
                 db.clear_activities()
             db.upsert_activities(rows)
+            # activities added by hand are replaced by the real ones, up to the last day of the archive
+            replaced = {"removed": 0, "races_moved": 0}
+            if rows:
+                last_day = max(r["start_date_local"] for r in rows)[:10]
+                replaced = db.replace_manual(last_day, sports.group_of)
             # route files are read in the background; the ZIP is kept until that is done
             files = {r["id"]: r["_file"] for r in rows if r.get("_file")}
             if files and zipfile.is_zipfile(upload):
@@ -212,7 +218,12 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
         if db.get("mode") != "strava":
             db.set("mode", "archive")
         db.set("last_import", {"at": time.time(), "count": len(rows), "file": name[:200]})
-        return {"imported": len(rows), "total": db.activity_count()}
+        return {
+            "imported": len(rows),
+            "total": db.activity_count(),
+            "manual_removed": replaced["removed"],
+            "races_moved": replaced["races_moved"],
+        }
 
     @app.post("/api/sync")
     def sync_now() -> dict[str, bool]:
@@ -330,9 +341,84 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
 
     @app.get("/api/activities")
     def get_activities(
-        offset: int = 0, limit: int = 50, sort: str = "date", order: str = "desc", group: str = sports.ALL
+        offset: int = 0,
+        limit: int = 50,
+        sort: str = "date",
+        order: str = "desc",
+        group: str = sports.ALL,
+        source: str | None = None,
     ) -> dict[str, Any]:
-        return stats.activities(db, offset, limit, sort, order, group)
+        return stats.activities(db, offset, limit, sort, order, group, source)
+
+    # --- activities added by hand, between two archive imports ---------------------------------
+
+    class ManualIn(BaseModel):
+        sport_type: str
+        start: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$")  # local time, YYYY-MM-DDTHH:MM
+        tz: str = "UTC"
+        distance: float = Field(ge=0, lt=1_000_000)  # metres
+        moving_time: int = Field(gt=0, le=7 * 86400)  # seconds
+        name: str = Field(default="", max_length=120)
+        elevation_gain: float | None = Field(default=None, ge=0, lt=20_000)
+        average_heartrate: float | None = Field(default=None, ge=30, le=250)
+        max_heartrate: float | None = Field(default=None, ge=30, le=250)
+
+    def manual_row(body: ManualIn, activity_id: int) -> dict[str, Any]:
+        if body.sport_type not in sports.MANUAL_TYPES:
+            raise HTTPException(422, {"code": "sport"})
+        try:
+            zone = ZoneInfo(body.tz)
+            local = datetime.fromisoformat(body.start)
+        except (ZoneInfoNotFoundError, ValueError) as exc:
+            raise HTTPException(422, {"code": "date"}) from exc
+        started = local.replace(tzinfo=zone).astimezone(UTC)
+        if started > datetime.now(UTC) + timedelta(minutes=5):
+            raise HTTPException(422, {"code": "future"})
+        return {
+            "id": activity_id,
+            "name": body.name.strip() or body.sport_type,
+            "sport_type": body.sport_type,
+            "start_date": started.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "start_date_local": local.isoformat(),
+            "distance": round(body.distance, 1),
+            "moving_time": body.moving_time,
+            "elapsed_time": body.moving_time,
+            "elevation_gain": round(body.elevation_gain or 0, 1),
+            "average_speed": body.distance / body.moving_time if body.distance else None,
+            "average_heartrate": body.average_heartrate,
+            "max_heartrate": body.max_heartrate,
+            "summary_polyline": None,
+            "gear_id": None,
+            "source": "manual",
+            "raw": None,
+        }
+
+    def require_archive() -> None:
+        # with the Strava API connected new activities arrive by themselves; demo has made-up data
+        if db.get("mode") != "archive":
+            raise HTTPException(409, "activities can be added by hand only with an imported archive")
+
+    @app.post("/api/activities/manual")
+    def add_manual(body: ManualIn) -> dict[str, Any]:
+        require_archive()
+        activity_id = db.next_manual_id()
+        db.upsert_activities([manual_row(body, activity_id)])
+        return {"id": activity_id}
+
+    @app.put("/api/activities/manual/{activity_id}")
+    def edit_manual(activity_id: int, body: ManualIn) -> dict[str, Any]:
+        require_archive()
+        found = stats.activity(db, activity_id)
+        if not found or found["source"] != "manual":
+            raise HTTPException(404, "no such activity added by hand")
+        db.upsert_activities([manual_row(body, activity_id)])
+        return {"id": activity_id}
+
+    @app.delete("/api/activities/manual/{activity_id}")
+    def delete_manual(activity_id: int) -> dict[str, bool]:
+        if not db.delete_manual(activity_id):
+            raise HTTPException(404, "no such activity added by hand")
+        return {"ok": True}
 
     # --- frontend -----------------------------------------------------------------------------
 

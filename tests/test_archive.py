@@ -89,7 +89,7 @@ def test_import_endpoint(client):
     with zipfile.ZipFile(body, "w") as z:
         z.writestr("activities.csv", CSV)
     response = client.post("/api/import?name=export.zip&tz=Europe/Warsaw", content=body.getvalue())
-    assert response.json() == {"imported": 3, "total": 3}
+    assert response.json() == {"imported": 3, "total": 3, "manual_removed": 0, "races_moved": 0}
     status = client.get("/api/status").json()
     assert status["mode"] == "archive" and status["last_import"]["count"] == 3
     # importing again updates the same activities instead of duplicating them

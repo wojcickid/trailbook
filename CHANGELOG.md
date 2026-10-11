@@ -6,6 +6,19 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Activities added by hand between two imports of the Strava archive: "Add activity" in Activities
+  (sport, date and time, distance, duration; optionally name, elevation gain and heart rate), with edit
+  and delete in the details. They count in all statistics except the heatmap and are marked ✍. Without
+  a name they get one like Strava's ("Morning Run"), or "parkrun" for about 5 km on a Saturday around 9:00.
+- Where the data comes from: Settings show up to which day the archive reaches and how many activities
+  were added by hand; the dashboard links to them while there are any.
+- Importing an archive removes activities added by hand up to its last day, as the real ones take their
+  place; a race marked on one moves to the archive activity of the same day and sport.
+
+### Changed
+- Database schema version 3: an index on the activity source (added automatically on start).
+
 ## [0.6.0] - 2026-10-10
 
 ### Added

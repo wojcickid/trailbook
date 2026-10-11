@@ -143,11 +143,14 @@ def activities(
     sort: str = "date",
     order: str = "desc",
     group: str = sports.ALL,
+    source: str | None = None,
 ) -> dict[str, Any]:
     column = SORT_COLUMNS.get(sort, "start_date_local")
     direction = "ASC" if order == "asc" else "DESC"
     limit = max(1, min(limit, 200))
     where, params = sports.sql_filter(group if group in sports.NAMES else sports.ALL)
+    if source:  # e.g. only the activities added by hand
+        where, params = f"{where} AND source = ?", (*params, source)
     with db.connect() as conn:
         rows = conn.execute(
             "SELECT id, name, sport_type, start_date_local, distance, moving_time, elapsed_time, "
