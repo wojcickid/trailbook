@@ -38,6 +38,10 @@ Bez kont, bez chmury, bez śledzenia.
     innego startu. Listę filtrujesz po dystansie (5 km, 10 km, półmaraton, maraton, 50 km, 100 km+).
   - *Forma*: tempo przy 150 ud./min z biegów po drodze z tętnem, w miesiącach i teraz wobec 3 miesięcy
     i roku temu, oraz tempo względem tętna z ostatnich 90 dni.
+  - *Cele*: roczne cele dla sportu – dystans, czas albo przewyższenie, własna liczba albo „pobić rok X”.
+    Postęp wobec liniowego planu na dziś i wobec roku do pobicia, potrzebne tempo na tydzień do końca roku,
+    rata na bieżący tydzień i prognoza z mediany tygodni z ostatnich 8 tygodni (jeden długi start jej nie
+    zawyża); w planie, na styk albo cel odjeżdża. Widoczne też na pulpicie.
 - **Dwa układy**: na telefonie jedna kolumna i zakładki na dole, na komputerze menu z boku i siatka.
 - **Polski i angielski**, jednostki metryczne i imperialne, jasny i ciemny motyw.
 - **Dwie drogi**: import darmowego archiwum Stravy (ZIP) albo połączenie przez Strava API z automatycznym

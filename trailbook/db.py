@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 ACTIVITY_COLUMNS = (
     "id",
@@ -87,6 +87,21 @@ class Database:
             if version < 3:
                 # activities added by hand (source 'manual', negative ids) until the next archive import
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_activities_source ON activities(source)")
+            if version < 4:
+                # yearly goals: a fixed target, or "beat year X" (the target is that year's total)
+                conn.executescript(
+                    """
+                    CREATE TABLE IF NOT EXISTS goals (
+                        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                        sport_group TEXT NOT NULL,     -- run, walk, ride, swim, other or all
+                        year        INTEGER NOT NULL,
+                        metric      TEXT NOT NULL,     -- distance (m), time (s) or elevation (m)
+                        target      REAL,              -- NULL when beat_year is set
+                        beat_year   INTEGER,
+                        dashboard   INTEGER NOT NULL DEFAULT 1  -- shown as a tile on the dashboard
+                    );
+                    """
+                )
             conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
     # --- settings -----------------------------------------------------------------------------
@@ -233,10 +248,36 @@ class Database:
             "manual_to": manual[2],
         }
 
+    # --- goals --------------------------------------------------------------------------------
+
+    def goals(self) -> list[dict[str, Any]]:
+        with self.connect() as conn:
+            return [dict(r) for r in conn.execute("SELECT * FROM goals ORDER BY year DESC, id")]
+
+    def add_goal(
+        self, sport_group: str, year: int, metric: str, target: float | None, beat_year: int | None
+    ) -> int:
+        with self.connect() as conn:
+            cur = conn.execute(
+                "INSERT INTO goals (sport_group, year, metric, target, beat_year) VALUES (?, ?, ?, ?, ?)",
+                (sport_group, year, metric, target, beat_year),
+            )
+            return cur.lastrowid
+
+    def show_goal_on_dashboard(self, goal_id: int, show: bool) -> bool:
+        with self.connect() as conn:
+            cur = conn.execute("UPDATE goals SET dashboard = ? WHERE id = ?", (int(show), goal_id))
+            return bool(cur.rowcount)
+
+    def delete_goal(self, goal_id: int) -> None:
+        with self.connect() as conn:
+            conn.execute("DELETE FROM goals WHERE id = ?", (goal_id,))
+
     def clear_activities(self) -> None:
         with self.connect() as conn:
             conn.execute("DELETE FROM activities")
             conn.execute("DELETE FROM races")
+            conn.execute("DELETE FROM goals")
 
     def activity_count(self) -> int:
         with self.connect() as conn:

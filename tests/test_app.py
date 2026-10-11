@@ -1,5 +1,8 @@
 import time
+from datetime import date
 from urllib.parse import parse_qs, urlparse
+
+import pytest
 
 from tests.conftest import CLIENT_ID, CLIENT_SECRET
 
@@ -260,3 +263,28 @@ def test_races_and_form_endpoints(client):
     assert client.delete(f"/api/races/{race}").json() == {"ok": True}
     form = client.get("/api/form").json()
     assert form["runs"] > 0 and form["monthly"] and form["reference_hr"] == 150
+
+
+def test_goals_endpoints(client):
+    client.post("/api/setup/demo")
+    years = client.get("/api/goals").json()["year_totals"]["run"]
+    last_year = int(next(y for y in years if int(y) < date.today().year))
+    this_year = date.today().year
+    post = lambda **f: client.post("/api/goals", json={"sport_group": "run", "year": this_year} | f)  # noqa: E731
+    assert post(target=1_000_000).status_code == 200
+    assert post(beat_year=last_year).status_code == 200
+    assert post().json()["detail"]["code"] == "target"  # neither a target nor a year to beat
+    assert post(target=1000, beat_year=last_year).json()["detail"]["code"] == "target"
+    assert post(beat_year=1990).json()["detail"]["code"] == "beat_year"
+    assert post(target=1000, year=1999).json()["detail"]["code"] == "year"
+    assert post(target=1000, metric="speed").json()["detail"]["code"] == "invalid"
+    goals = client.get("/api/goals").json()["goals"]
+    assert len(goals) == 2 and goals[1]["target"] == pytest.approx(years[str(last_year)]["distance"])
+    assert goals[0]["dashboard"] == 1  # new goals are shown on the dashboard
+    assert client.patch(f"/api/goals/{goals[0]['id']}", json={"dashboard": False}).status_code == 200
+    assert client.get("/api/goals").json()["goals"][0]["dashboard"] == 0
+    assert client.patch("/api/goals/999", json={"dashboard": True}).status_code == 404
+    assert client.delete(f"/api/goals/{goals[0]['id']}").status_code == 200
+    assert len(client.get("/api/goals").json()["goals"]) == 1
+    client.post("/api/reset")
+    assert client.get("/api/goals").json()["goals"] == []

@@ -138,10 +138,10 @@ function route(notice) {
   const [view, ...rest] = (location.hash || "#dashboard").slice(1).split("/");
   if (view === "period") readPeriodHash(rest);
   if (view === "year") reviewYear = rest[0] === "all" ? "all" : /^\d{4}$/.test(rest[0] || "") ? +rest[0] : new Date().getFullYear();
-  document.querySelectorAll(".nav a").forEach((a) => a.classList.toggle("on", a.dataset.view === (["period", "year"].includes(view) ? "dashboard" : ["races", "form"].includes(view) ? "records" : view)));
+  document.querySelectorAll(".nav a").forEach((a) => a.classList.toggle("on", a.dataset.view === (["period", "year"].includes(view) ? "dashboard" : ["races", "form", "goals"].includes(view) ? "records" : view)));
   renderBanner(notice);
   ({ dashboard: renderDashboard, activities: renderActivities, settings: renderSettings, period: renderPeriod, records: renderRecords, map: renderMap, year: renderYear,
-    races: () => renderRaces(/^\d+$/.test(rest[0] || "") ? +rest[0] : null), form: renderForm }[view] || renderDashboard)();
+    races: () => renderRaces(/^\d+$/.test(rest[0] || "") ? +rest[0] : null), form: renderForm, goals: renderGoals }[view] || renderDashboard)();
 }
 window.addEventListener("hashchange", () => route());
 
@@ -378,6 +378,7 @@ async function renderDashboard() {
           <div class="sub num">${esc(t(`count.${d.group}`, { n: all.count }))}${byTime || d.group === "swim" ? "" : ` · ↑ ${elevation(all.elevation_gain)}`}</div>
           <div class="sub">${all.since ? esc(t("dash.since", { date: date(all.since) })) : ""}</div></button>
       </div>
+      <div id="goalTiles" class="goal-tiles" hidden></div>
       <div class="grid dash">
         <section class="card"><h2>${esc(t(byTime ? "dash.weekly_time" : "dash.weekly"))}</h2>${weeklyChart(d.weekly, d)}
           <div class="muted" style="font-size:14px">${esc(t("dash.streak", { n: d.streak_weeks }))}</div></section>
@@ -390,6 +391,7 @@ async function renderDashboard() {
     </div>`;
   view.querySelectorAll(".list li").forEach((li) => (li.onclick = () => { location.hash = "#activities"; pendingDetail = +li.dataset.id; }));
   renderCalendarCard(d.group);
+  renderGoalTiles();
   view.querySelectorAll("[data-period]").forEach((b) => (b.onclick = () => {
     per = { kind: b.dataset.period, anchor: null, group: d.group };
     location.hash = periodHash();
@@ -1098,9 +1100,9 @@ async function renderYear() {
 
 // ---------- results: records · races · fitness ----------
 
-// the three sections of the Results tab, switched with chips like the sport groups
+// the four sections of the Results tab, switched with chips like the sport groups
 function resultsTabs(current) {
-  return `<div class="chips" role="tablist">${[["records", "nav.records_list"], ["races", "races.title"], ["form", "form.title"]].map(([v, k]) =>
+  return `<div class="chips" role="tablist">${[["records", "nav.records_list"], ["races", "races.title"], ["form", "form.title"], ["goals", "goals.title"]].map(([v, k]) =>
     `<a class="chip ${v === current ? "on" : ""}" role="tab" href="#${v}">${esc(t(k))}</a>`).join("")}</div>`;
 }
 
@@ -1297,6 +1299,160 @@ async function renderForm() {
   $("#fRange").onchange = (e) => drawTrend(+e.target.value);
   drawTrend(12);
   drawScatter();
+}
+
+// ---------- goals: yearly targets, "beat year X" or an own number ----------
+
+const GOAL_UNITS = { distance: () => (units === "imperial" ? "mi" : "km"), time: () => "h", elevation: () => (units === "imperial" ? "ft" : "m") };
+// a goal value in the measure's unit: km (m for swimming), hours, metres of elevation
+function goalValue(v, g, digits = 0) {
+  if (g.metric === "time") return `${nf(v / 3600, digits)} h`;
+  if (g.metric === "elevation") return elevation(v);
+  return v > 0 ? distanceOf(v, g.sport_group, digits) : `0 ${g.sport_group === "swim" ? (units === "imperial" ? "yd" : "m") : GOAL_UNITS.distance()}`;
+}
+const goalTitle = (g) => `${GROUP_ICON[g.sport_group]} ${t(`group.${g.sport_group}`)} ${g.year} · ${g.beat_year ? t("goals.beat", { year: g.beat_year }) : t("goals.fixed", { value: goalValue(g.target, g) })}`;
+const goalPct = (g) => (g.target ? Math.floor((g.done / g.target) * 100) : 0);
+function goalBar(g, small = false) {
+  const pct = Math.min(100, (g.done / g.target) * 100), plan = Math.min(100, (g.plan_today / g.target) * 100);
+  return `<div class="goal-bar${small ? " small" : ""}" role="progressbar" aria-valuenow="${Math.round(pct)}" aria-valuemin="0" aria-valuemax="100">
+    <div style="width:${pct}%"></div>${g.day >= 0 && g.remaining_days ? `<span class="mark" style="left:${plan}%" title="${esc(t("goals.plan_today", { value: goalValue(g.plan_today, g) }))}"></span>` : ""}</div>`;
+}
+
+function goalCard(g) {
+  const v = (x, digits = 0) => goalValue(Math.abs(x), g, digits);
+  const running = g.day >= 0 && g.remaining_days > 0;
+  const lines = [];
+  if (g.day < 0) lines.push(esc(t("goals.not_started")));
+  if (running && g.state !== "done") {
+    const vsPlan = g.done - g.plan_today;
+    let line = esc(t(vsPlan < 0 ? "goals.behind_plan" : "goals.ahead_plan", { value: v(vsPlan) }));
+    if (g.beat_today !== null) line += ` · ${esc(t(g.done < g.beat_today ? "goals.behind_year" : "goals.ahead_year", { value: v(g.done - g.beat_today), year: g.beat_year }))}`;
+    lines.push(line);
+    lines.push(`<b>${esc(t("goals.need", { value: v(g.need_per_week, 1), days: g.remaining_days }))}</b>`);
+    const gap = g.projection - g.target;
+    lines.push(`${esc(t("goals.projection", { pace: v(g.week_pace, 1), value: v(g.projection) }))} → ${esc(t(gap < 0 ? "goals.short" : "goals.spare", { value: v(gap) }))}`);
+  }
+  if (!running && g.day >= 0) lines.push(esc(t(g.done >= g.target ? "goals.over_by" : "goals.missed_by", { value: v(g.done - g.target) })));
+  if (g.state === "done" && running) lines.push(esc(t("goals.over_by", { value: v(g.done - g.target) })));
+  const week = running && g.state !== "done" && g.week_need > 0
+    ? `<div class="goal-week"><span>${esc(t("goals.week", { done: v(g.week_done, 1), need: v(g.week_need, 1) }))}</span>
+        <div class="goal-bar small"><div style="width:${Math.min(100, (g.week_done / g.week_need) * 100)}%"></div></div></div>` : "";
+  return `<section class="card goal" data-goal="${g.id}">
+    <div class="goal-head"><h2>${esc(goalTitle(g))}</h2><span class="goal-state ${g.state}">${esc(t(`goals.state.${g.state}`))}</span></div>
+    <div class="goal-num num"><b>${esc(goalValue(g.done, g))}</b> / ${esc(goalValue(g.target, g))} <span class="muted">${goalPct(g)}%</span></div>
+    ${goalBar(g)}
+    ${g.day >= 0 && g.remaining_days ? `<div class="muted goal-plan">▲ ${esc(t("goals.plan_today", { value: goalValue(g.plan_today, g) }))}</div>` : ""}
+    <p class="goal-lines">${lines.join("<br>")}</p>
+    ${week}
+    <div class="goal-chart" data-chart="${g.id}"></div>
+    <div class="goal-foot"><label class="goal-dash"><input type="checkbox" data-dash="${g.id}" ${g.dashboard ? "checked" : ""}> ${esc(t("goals.on_dashboard"))}</label>
+      <button class="link danger-link" data-del="${g.id}">${esc(t("goals.delete"))}</button></div>
+  </section>`;
+}
+
+// cumulative chart: this year, the linear plan, the year to beat and a dashed projection to 31 December
+function drawGoalChart(el, g) {
+  const W = Math.max(300, el.clientWidth), H = 190, L = 8, R = 8, T = 16, B = 22;
+  const last = g.days - 1;
+  const top = Math.max(g.target, g.done, g.remaining_days ? g.projection : 0, ...(g.beat || [0])) * 1.05 || 1;
+  const X = (i) => L + (i / last) * (W - L - R), Y = (v) => H - B - (v / top) * (H - T - B);
+  const line = (arr) => arr.map((v, i) => `${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(" ");
+  const months = Array.from({ length: 12 }, (_, m) => Math.round((new Date(g.year, m, 1) - new Date(g.year, 0, 1)) / 864e5));
+  const every = W < 420 ? 2 : 1;
+  const lbl = (m) => new Date(g.year, m, 1).toLocaleDateString(lang, { month: "short" }).replace(".", "");
+  el.innerHTML = `<svg class="goal-svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(goalTitle(g))}">
+    ${months.map((d, m) => `<line class="grid" x1="${X(d)}" x2="${X(d)}" y1="${T}" y2="${H - B}"/>${m % every === 0 ? `<text x="${X(d) + 2}" y="${H - 6}">${esc(lbl(m))}</text>` : ""}`).join("")}
+    <line class="target" x1="${L}" x2="${W - R}" y1="${Y(g.target)}" y2="${Y(g.target)}"/>
+    <text class="target-lbl" x="${W - R}" y="${Y(g.target) - 4}" text-anchor="end">${esc(goalValue(g.target, g))}</text>
+    <line class="plan" x1="${X(0)}" y1="${Y(0)}" x2="${X(last)}" y2="${Y(g.target)}"/>
+    ${g.beat ? `<polyline class="beat" points="${line(g.beat)}"/>` : ""}
+    ${g.cumulative.length ? `<polyline class="now" points="${line(g.cumulative)}"/>` : ""}
+    ${g.day >= 0 && g.remaining_days ? `<line class="proj" x1="${X(g.day)}" y1="${Y(g.done)}" x2="${X(last)}" y2="${Y(g.projection)}"/><circle class="now" cx="${X(g.day)}" cy="${Y(g.done)}" r="4"/>` : ""}
+  </svg>
+  <div class="goal-legend"><span class="now"><i></i>${esc(t("goals.legend_now", { year: g.year }))}</span><span class="plan"><i></i>${esc(t("goals.legend_plan"))}</span>
+    ${g.beat ? `<span class="beat"><i></i>${g.beat_year}</span>` : ""}${g.day >= 0 && g.remaining_days ? `<span class="proj"><i></i>${esc(t("goals.legend_projection"))}</span>` : ""}</div>`;
+}
+
+async function renderGoals() {
+  const view = $("#view");
+  const data = await api("GET", "/api/goals");
+  const thisYear = new Date().getFullYear();
+  const totals = data.year_totals;
+  const groups = [...GROUP_ORDER, "all"].filter((g) => totals[g]);
+  view.innerHTML = `<h1>${esc(t("results.title"))}</h1>${resultsTabs("goals")}
+    <div class="grid" style="max-width:860px">
+      ${data.goals.length ? data.goals.map(goalCard).join("") : `<div class="card muted">${esc(t("goals.none"))}</div>`}
+      <section class="card"><h3>${esc(t("goals.add"))}</h3>
+        <div class="two"><div><label for="gGroup">${esc(t("goals.sport"))}</label><select id="gGroup">${(groups.length ? groups : ["run"]).map((g) => `<option value="${g}">${GROUP_ICON[g]} ${esc(t(`group.${g}`))}</option>`).join("")}</select></div>
+          <div><label for="gYear">${esc(t("goals.year"))}</label><select id="gYear"><option>${thisYear}</option><option>${thisYear + 1}</option></select></div></div>
+        <label for="gMetric">${esc(t("goals.metric"))}</label>
+        <select id="gMetric">${["distance", "time", "elevation"].map((m) => `<option value="${m}">${esc(t(`goals.metric.${m}`))}</option>`).join("")}</select>
+        <div class="goal-kind">
+          <label><input type="radio" name="gKind" value="beat" checked> ${esc(t("goals.kind_beat"))}</label>
+          <label><input type="radio" name="gKind" value="fixed"> ${esc(t("goals.kind_fixed"))}</label>
+        </div>
+        <div id="gBeatBox"><select id="gBeat"></select></div>
+        <div id="gFixedBox" hidden><label for="gValue" id="gValueLbl"></label><input id="gValue" inputmode="decimal" autocomplete="off"></div>
+        <div style="margin-top:12px"><button class="primary" id="gAdd">${esc(t("goals.add_button"))}</button></div>
+        <div class="msg bad" id="gMsg"></div>
+      </section>
+    </div>`;
+  data.goals.forEach((g) => drawGoalChart(view.querySelector(`[data-chart="${g.id}"]`), g));
+  view.querySelectorAll("[data-dash]").forEach((c) => (c.onchange = () => api("PATCH", `/api/goals/${c.dataset.dash}`, { dashboard: c.checked })));
+  view.querySelectorAll("[data-del]").forEach((b) => (b.onclick = async () => {
+    if (!confirm(t("goals.delete_confirm"))) return;
+    await api("DELETE", `/api/goals/${b.dataset.del}`);
+    renderGoals();
+  }));
+  const group = $("#gGroup"), year = $("#gYear"), metric = $("#gMetric"), beat = $("#gBeat");
+  const kind = () => view.querySelector("[name=gKind]:checked").value;
+  const fill = () => {
+    const sample = { sport_group: group.value, metric: metric.value };
+    // newest first (object keys that look like numbers come out in ascending order)
+    const years = Object.entries(totals[group.value] || {}).filter(([y, v]) => +y !== +year.value && v[metric.value] > 0).reverse();
+    beat.innerHTML = years.length ? years.map(([y, v]) => `<option value="${y}">${y} – ${esc(goalValue(v[metric.value], sample))}</option>`).join("")
+      : `<option value="">${esc(t("goals.no_years"))}</option>`;
+    beat.disabled = !years.length;
+    const previous = years.find(([y]) => +y < +year.value); // by default the year before
+    if (previous) beat.value = previous[0];
+    $("#gValueLbl").textContent = t("goals.value", { unit: metric.value === "distance" && group.value === "swim" ? (units === "imperial" ? "yd" : "m") : GOAL_UNITS[metric.value]() });
+    $("#gBeatBox").hidden = kind() !== "beat";
+    $("#gFixedBox").hidden = kind() !== "fixed";
+  };
+  [group, year, metric].forEach((el) => (el.onchange = fill));
+  view.querySelectorAll("[name=gKind]").forEach((r) => (r.onchange = fill));
+  if (groups.includes("run")) group.value = "run";
+  fill();
+  $("#gAdd").onclick = async () => {
+    const body = { sport_group: group.value, year: +year.value, metric: metric.value };
+    if (kind() === "beat") {
+      if (!beat.value) { $("#gMsg").textContent = t("goals.invalid"); return; }
+      body.beat_year = +beat.value;
+    } else {
+      const n = parseNumber($("#gValue").value);
+      if (!(n > 0)) { $("#gMsg").textContent = t("goals.invalid"); return; }
+      body.target = metric.value === "time" ? n * 3600
+        : metric.value === "elevation" ? (units === "imperial" ? n / 3.28084 : n)
+        : group.value === "swim" ? (units === "imperial" ? n / 1.09361 : n)
+        : n * 1000 * (units === "imperial" ? KM_PER_MI : 1);
+    }
+    try { await api("POST", "/api/goals", body); renderGoals(); } catch { $("#gMsg").textContent = t("goals.invalid"); }
+  };
+}
+
+// dashboard: a compact tile for each goal of this year that is meant to be shown there
+async function renderGoalTiles() {
+  const box = $("#goalTiles");
+  if (!box) return;
+  const thisYear = new Date().getFullYear();
+  const list = (await api("GET", "/api/goals")).goals.filter((g) => g.year === thisYear && g.dashboard);
+  if (!list.length || !$("#goalTiles")) return;
+  box.innerHTML = list.map((g) => `<a class="card goal-tile" href="#goals">
+      <div class="goal-tile-head"><span>🎯 ${esc(t("goals.dash", { year: g.year }))} · ${GROUP_ICON[g.sport_group]} ${esc(g.beat_year ? t("goals.beat", { year: g.beat_year }) : goalValue(g.target, g))}</span>
+        <b class="num">${goalPct(g)}%</b></div>
+      ${goalBar(g, true)}
+      <div class="sub">${esc(t(`goals.state.${g.state}`))}${g.state !== "done" && g.need_per_week ? ` · ${esc(t("goals.need_short", { value: goalValue(g.need_per_week, g, 1) }))}` : ""}</div></a>`).join("");
+  box.hidden = false;
 }
 
 // ---------- period summary: opened from the dashboard tiles ----------

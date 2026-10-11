@@ -38,6 +38,11 @@ No accounts, no cloud, no tracking.
     distance (5 km, 10 km, half, marathon, 50 km, 100 km+).
   - *Fitness*: pace at 150 bpm from road runs with heart rate, per month and now vs. 3 months and a year
     ago, plus pace against heart rate for the last 90 days.
+  - *Goals*: yearly goals for a sport – distance, time or elevation gain, either your own number or
+    "beat year X". Progress against a linear plan for today and against the year to beat, the pace needed
+    per week until the end of the year, this week's share, and a projection from the median week of the
+    last 8 weeks (so one long race does not inflate it); on track, close or slipping away. Shown on the
+    dashboard too.
 - **Two layouts**: one column with bottom tabs on phones, a sidebar and a grid on desktops.
 - **English and Polish**, metric and imperial units, light and dark theme.
 - **Two ways in**: import the free Strava archive (ZIP), or connect through the Strava API for automatic

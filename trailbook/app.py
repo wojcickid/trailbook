@@ -320,6 +320,47 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
             raise HTTPException(404, "no such race")
         return prep
 
+    class GoalIn(BaseModel):
+        sport_group: str = sports.ALL
+        year: int
+        metric: str = "distance"
+        target: float | None = Field(default=None, gt=0, lt=1e9)  # metres or seconds
+        beat_year: int | None = None
+
+    @app.get("/api/goals")
+    def get_goals() -> dict[str, Any]:
+        return stats.goals(db)
+
+    @app.post("/api/goals")
+    def add_goal(body: GoalIn) -> dict[str, Any]:
+        """A yearly goal: a fixed target, or "beat year X" (the target is that year's total)."""
+        if body.sport_group not in sports.NAMES or body.metric not in stats.GOAL_METRICS:
+            raise HTTPException(422, {"code": "invalid"})
+        if not 2000 <= body.year <= date.today().year + 1:
+            raise HTTPException(422, {"code": "year"})
+        if (body.target is None) == (body.beat_year is None):
+            raise HTTPException(422, {"code": "target"})  # exactly one of them
+        if body.beat_year is not None:
+            years = stats.year_totals(db).get(body.sport_group, {})
+            if body.beat_year == body.year or not years.get(body.beat_year, {}).get(body.metric):
+                raise HTTPException(422, {"code": "beat_year"})
+        goal_id = db.add_goal(body.sport_group, body.year, body.metric, body.target, body.beat_year)
+        return {"id": goal_id}
+
+    class GoalPatch(BaseModel):
+        dashboard: bool
+
+    @app.patch("/api/goals/{goal_id}")
+    def patch_goal(goal_id: int, body: GoalPatch) -> dict[str, bool]:
+        if not db.show_goal_on_dashboard(goal_id, body.dashboard):
+            raise HTTPException(404, "no such goal")
+        return {"ok": True}
+
+    @app.delete("/api/goals/{goal_id}")
+    def delete_goal(goal_id: int) -> dict[str, bool]:
+        db.delete_goal(goal_id)
+        return {"ok": True}
+
     @app.get("/api/form")
     def get_form() -> dict[str, Any]:
         return stats.form(db)

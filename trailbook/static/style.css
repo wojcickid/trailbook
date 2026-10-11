@@ -318,3 +318,49 @@ table.acts { display: none; }
 .manual-dialog .msg:empty { display: none; }
 .manual-dialog .msg { margin-top: 10px; color: var(--bad); font-size: 14px; }
 .dialog-buttons { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
+
+/* goals: progress bar with the "plan for today" mark, cumulative chart, dashboard tiles */
+.goal-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.goal-head h2 { color: var(--text); font-size: 16px; margin-bottom: 6px; }
+.goal-state { font-size: 14px; font-weight: 600; white-space: nowrap; }
+.goal-num { font-size: 15px; margin-bottom: 8px; }
+.goal-num b { font-size: 26px; }
+.goal-bar { position: relative; height: 12px; border-radius: 6px; background: var(--line); }
+.goal-bar > div { height: 100%; border-radius: 6px; background: var(--accent); }
+.goal-bar .mark { position: absolute; top: -4px; bottom: -4px; width: 3px; margin-left: -1px; border-radius: 2px; background: var(--text); }
+.goal-bar.small { height: 8px; }
+.goal-bar.small .mark { top: -3px; bottom: -3px; }
+.goal-plan { font-size: 12px; margin-top: 4px; }
+.goal-lines { font-size: 14px; margin: 12px 0; }
+.goal-week { font-size: 14px; margin-bottom: 12px; }
+.goal-week .goal-bar { margin-top: 4px; max-width: 320px; }
+.goal-svg { display: block; max-width: 100%; }
+.goal-svg text { font-size: 11px; fill: var(--muted); }
+.goal-svg line.grid { stroke: var(--line); }
+.goal-svg line.target { stroke: var(--muted); stroke-dasharray: 2 4; }
+.goal-svg line.plan { stroke: var(--muted); stroke-dasharray: 1 4; stroke-width: 2; stroke-linecap: round; }
+.goal-svg polyline { fill: none; stroke-width: 2.5; stroke-linejoin: round; }
+.goal-svg polyline.now { stroke: var(--accent); }
+.goal-svg polyline.beat { stroke: var(--warn); stroke-dasharray: 6 4; stroke-width: 2; opacity: .8; }
+.goal-svg line.proj { stroke: var(--accent); stroke-dasharray: 6 4; stroke-width: 2; }
+.goal-svg circle.now { fill: var(--accent); }
+.goal-legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; margin: 6px 0 8px; }
+.goal-legend .now, .goal-legend .proj { color: var(--accent); }
+.goal-legend .plan { color: var(--muted); }
+.goal-legend .beat { color: var(--warn); }
+.goal-legend i { display: inline-block; width: 18px; margin: 0 6px 3px 0; vertical-align: middle; border-top: 3px solid currentColor; }
+.goal-legend .plan i { border-top: 3px dotted currentColor; }
+.goal-legend .beat i, .goal-legend .proj i { border-top: 3px dashed currentColor; }
+.goal-kind { display: flex; gap: 18px; margin: 12px 0 4px; }
+.goal-kind label { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--text); font-size: 15px; }
+.goal-kind input { width: auto; }
+button.link.danger-link { color: var(--bad); font-size: 14px; }
+.goal-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.goal-dash { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text); font-size: 14px; cursor: pointer; }
+.goal-dash input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.goal-tiles { display: grid; gap: 12px; }
+.goal-tile { display: block; color: var(--text); text-decoration: none; }
+.goal-tile:hover { border-color: var(--accent); }
+.goal-tile-head { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; margin-bottom: 8px; }
+.goal-tile-head span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.goal-tile .sub { font-size: 13px; color: var(--muted); margin-top: 6px; }

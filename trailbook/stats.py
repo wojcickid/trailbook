@@ -721,3 +721,123 @@ def form(db: Database, today: date | None = None) -> dict[str, Any]:
         ],
         "recent": [x for x in runs if x["date"] >= recent_from],
     }
+
+
+# --- yearly goals ------------------------------------------------------------------------------
+
+GOAL_METRICS = {"distance": "distance", "time": "moving_time", "elevation": "elevation_gain"}
+PACE_WEEKS = 8  # the projection uses the median of this many 7-day stretches ending today
+
+
+def _daily(db: Database, group: str, metric: str, year: int) -> list[float]:
+    """Cumulative total at the end of each day of ``year`` (index 0 = 1 January)."""
+    where, params = sports.sql_filter(group)
+    days = (date(year + 1, 1, 1) - date(year, 1, 1)).days
+    per_day = [0.0] * days
+    with db.connect() as conn:
+        for day, value in conn.execute(
+            f"SELECT substr(start_date_local, 1, 10), SUM({GOAL_METRICS[metric]}) FROM activities "
+            f"WHERE {where} AND start_date_local >= ? AND start_date_local < ? GROUP BY 1",
+            (*params, f"{year}-01-01", f"{year + 1}-01-01"),
+        ):
+            per_day[(date.fromisoformat(day) - date(year, 1, 1)).days] += value or 0
+    total, out = 0.0, []
+    for v in per_day:
+        total += v
+        out.append(round(total, 1))
+    return out
+
+
+def year_totals(db: Database) -> dict[str, dict[int, dict[str, float]]]:
+    """Per sport group and year: distance, time and elevation, for "beat year X" goals."""
+    out: dict[str, dict[int, dict[str, float]]] = {g: {} for g in sports.NAMES}
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT sport_type, CAST(substr(start_date_local, 1, 4) AS INTEGER) y, SUM(distance), "
+            "SUM(moving_time), SUM(elevation_gain) FROM activities GROUP BY sport_type, y"
+        ).fetchall()
+    for sport_type, year, dist, secs, elev in rows:
+        for group in (sports.group_of(sport_type), sports.ALL):
+            t = out[group].setdefault(year, {"distance": 0.0, "time": 0.0, "elevation": 0.0})
+            t["distance"] += dist or 0
+            t["time"] += secs or 0
+            t["elevation"] += elev or 0
+    return {g: dict(sorted(years.items(), reverse=True)) for g, years in out.items() if years}
+
+
+def goal_progress(db: Database, goal: dict[str, Any], today: date | None = None) -> dict[str, Any]:
+    """Where a yearly goal stands: done, the linear plan for today, the pace needed for the rest of
+    the year, a projection from recent weeks, and cumulative curves for the chart."""
+    today = today or date.today()
+    year, group, metric = goal["year"], goal["sport_group"], goal["metric"]
+    first, last = date(year, 1, 1), date(year, 12, 31)
+    days = (last - first).days + 1
+    cumulative = _daily(db, group, metric, year)
+    beat = _daily(db, group, metric, goal["beat_year"]) if goal["beat_year"] else None
+    target = goal["target"] if goal["target"] else (beat[-1] if beat else 0.0)
+
+    # day index of today within the goal's year: -1 before it starts, days - 1 once it is over
+    day = min(max((today - first).days, -1), days - 1)
+    done = cumulative[day] if day >= 0 else 0.0
+    remaining_days = days - 1 - day
+    left = max(0.0, target - done)
+
+    # recent pace: the median of the last 8 seven-day stretches, so one long race does not inflate it
+    where, params = sports.sql_filter(group)
+    with db.connect() as conn:
+        rows = conn.execute(
+            f"SELECT substr(start_date_local, 1, 10), {GOAL_METRICS[metric]} FROM activities "
+            f"WHERE {where} AND start_date_local >= ? AND start_date_local < ?",
+            (
+                *params,
+                (today - timedelta(days=7 * PACE_WEEKS - 1)).isoformat(),
+                (today + timedelta(days=1)).isoformat(),
+            ),
+        ).fetchall()
+    weeks = [0.0] * PACE_WEEKS
+    for day_iso, value in rows:
+        weeks[(today - date.fromisoformat(day_iso)).days // 7] += value or 0
+    week_pace = _median(weeks) or 0.0
+
+    # this calendar week: what is done and what it should be (the need as it was on Monday)
+    monday = max(first, today - timedelta(days=today.weekday()))
+    before = cumulative[(monday - first).days - 1] if first < monday <= last else 0.0
+    days_from_monday = (last - monday).days + 1
+    week_need = max(0.0, target - before) * 7 / days_from_monday if first <= monday <= last else 0.0
+
+    projection = done + week_pace * remaining_days / 7
+    if done >= target > 0:
+        state = "done"
+    elif remaining_days == 0:
+        state = "missed"
+    elif projection >= target:
+        state = "on_track"
+    elif projection >= 0.9 * target:
+        state = "close"
+    else:
+        state = "behind"
+    return {
+        **goal,
+        "target": target,
+        "done": done,
+        "day": day,
+        "days": days,
+        "plan_today": target * (day + 1) / days if day >= 0 else 0.0,
+        "beat_today": beat[min(day, len(beat) - 1)] if beat and day >= 0 else None,
+        "remaining_days": remaining_days,
+        "need_per_week": left * 7 / remaining_days if remaining_days else None,
+        "week_pace": week_pace,
+        "week_done": done - before if first <= monday <= today else 0.0,
+        "week_need": week_need,
+        "projection": projection,
+        "state": state,
+        "cumulative": cumulative[: day + 1] if day >= 0 else [],
+        "beat": beat,
+    }
+
+
+def goals(db: Database, today: date | None = None) -> dict[str, Any]:
+    return {
+        "goals": [goal_progress(db, g, today) for g in db.goals()],
+        "year_totals": year_totals(db),
+    }

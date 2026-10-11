@@ -422,3 +422,72 @@ def test_long_preparation_for_an_ultra(tmp_path):
     race_id = db.add_race("Ultra", "2027-04-17", 103000)
     assert len(stats.race_prep(db, race_id, weeks=30, today=date(2026, 10, 10))["weeks"]) == 30
     assert len(stats.race_prep(db, race_id, weeks=99, today=date(2026, 10, 10))["weeks"]) == 52
+
+
+def test_yearly_goal_progress(tmp_path):
+    db = Database(tmp_path / "t.db")
+    weekly = ["2026-09-26", "2026-09-19", "2026-09-12", "2026-09-05", "2026-08-29", "2026-08-22"]
+    db.upsert_activities(
+        [
+            _run(1, "2025-03-01", 60000, 21600),
+            _run(2, "2025-11-01", 40000, 14400),
+            _run(3, "2026-01-10", 50000, 18000),
+            _run(4, "2026-10-03", 100000, 50000),  # a 100 km race last week
+            _run(5, "2026-10-10", 5000, 1500),  # this week (Monday 5 October)
+            *[_run(10 + i, day, 10000, 3000) for i, day in enumerate(weekly)],
+            _run(30, "2026-10-01", 9000, 3600, sport="Walk"),  # another group
+        ]
+    )
+    today = date(2026, 10, 11)  # a Sunday, day 284 of 365
+    fixed = stats.goal_progress(
+        db,
+        {
+            "id": 1,
+            "sport_group": "run",
+            "year": 2026,
+            "metric": "distance",
+            "target": 400000,
+            "beat_year": None,
+        },
+        today,
+    )
+    assert fixed["done"] == 215000 and fixed["day"] == 283 and fixed["remaining_days"] == 81
+    assert fixed["plan_today"] == pytest.approx(400000 * 284 / 365)
+    assert fixed["need_per_week"] == pytest.approx(185000 * 7 / 81)
+    assert (
+        fixed["week_pace"] == 10000
+    )  # median of [5, 100, 10, 10, 10, 10, 10, 10] km: the race does not count
+    assert fixed["projection"] == pytest.approx(215000 + 10000 * 81 / 7)
+    assert fixed["state"] == "behind"  # projection 331 km < 90 % of 400 km
+    assert fixed["week_done"] == 5000 and fixed["week_need"] == pytest.approx(190000 * 7 / 88)
+    assert len(fixed["cumulative"]) == 284 and fixed["cumulative"][-1] == 215000 and fixed["beat"] is None
+
+    beat = stats.goal_progress(
+        db,
+        {
+            "id": 2,
+            "sport_group": "run",
+            "year": 2026,
+            "metric": "distance",
+            "target": None,
+            "beat_year": 2025,
+        },
+        today,
+    )
+    assert beat["target"] == 100000 and beat["state"] == "done" and beat["beat_today"] == 60000
+    assert len(beat["beat"]) == 365
+
+    close = stats.goal_progress(db, {**fixed, "target": 350000}, today)
+    assert close["state"] == "close"  # 331 km is within 90 % of 350 km
+    assert stats.goal_progress(db, {**fixed, "target": 320000}, today)["state"] == "on_track"
+    hours = stats.goal_progress(db, {**fixed, "metric": "time", "target": 3600 * 30}, today)
+    assert hours["done"] == 18000 + 50000 + 1500 + 6 * 3000
+
+    past = stats.goal_progress(db, {**fixed, "year": 2025, "target": 150000}, today)
+    assert past["state"] == "missed" and past["remaining_days"] == 0 and past["need_per_week"] is None
+    future = stats.goal_progress(db, {**fixed, "year": 2027}, today)
+    assert future["done"] == 0 and future["day"] == -1 and future["cumulative"] == []
+
+    totals = stats.year_totals(db)
+    assert totals["run"][2025]["distance"] == 100000 and totals["all"][2026]["distance"] == 224000
+    assert totals["walk"][2026]["distance"] == 9000 and 2025 not in totals["walk"]

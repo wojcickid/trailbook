@@ -6,6 +6,18 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Goals in Results: yearly goals per sport group for distance, time or elevation gain – an own target or
+  "beat year X" (the target is that year's total). Each goal shows progress with a mark for where a
+  linear plan is today, the difference to the plan and to the year to beat, the pace needed per week until
+  the end of the year, this week against its share, a projection from the median week of the last 8 weeks,
+  a status (on track, close, slipping away, reached) and a cumulative chart with the plan, the year to
+  beat and the projection. This year's goals also get a tile on the dashboard, each one unless its
+  "Show on the dashboard" box is unticked.
+
+### Changed
+- Database schema version 4: a `goals` table (created automatically on start, existing data unchanged).
+
 ## [0.7.0] - 2026-10-11
 
 ### Added
