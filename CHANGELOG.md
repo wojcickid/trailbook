@@ -6,6 +6,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-10-11
+
 ### Added
 - Activities added by hand between two imports of the Strava archive: "Add activity" in Activities
   (sport, date and time, distance, duration; optionally name, elevation gain and heart rate), with edit
@@ -170,7 +172,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - Demo mode with generated, made-up activities.
 - Docker image and Compose file.
 
-[Unreleased]: https://github.com/wojcickid/trailbook/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/wojcickid/trailbook/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/wojcickid/trailbook/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/wojcickid/trailbook/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/wojcickid/trailbook/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/wojcickid/trailbook/compare/v0.4.0...v0.5.0
