@@ -6,6 +6,21 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Training load on the dashboard: the last 7 days against the average week of the 4 weeks before them
+  (rolling windows, so a Monday does not look like a drop), by distance and elevation gain for distance
+  sports and by time for the others. A status – lighter than usual, steady, rising quickly (from +30 %),
+  big jump (from +50 %) – decided by the measure that rose the most. Shown once the 4 weeks hold at
+  least 3 activities.
+- Back after a race: past races show the first run after race day and the running volume of the 4 weeks
+  after, against the average week of the build-up and, when comparing, against the other race.
+- The weekly chart on the dashboard switches between distance and elevation gain (running, walking,
+  cycling); the elevation view adds the average week and metres per km (feet per mile).
+
+### Fixed
+- Race details on phones: the "Compare with" list no longer makes the page wider than the screen when a
+  race has a long name, and numbers in the weeks table no longer wrap.
+
 ## [0.8.0] - 2026-10-11
 
 ### Added

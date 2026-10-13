@@ -21,7 +21,10 @@ No accounts, no cloud, no tracking.
 ## Features
 
 - **Dashboard**: this week, month and year compared with the same period last year, all-time totals,
-  weekly distance for the last 12 weeks, streak of weeks with at least one run, recent activities.
+  weekly distance (or elevation gain, with metres per km) for the last 12 weeks, streak of weeks with at
+  least one run, recent activities.
+- **Training load**: the last 7 days against the average week of the 4 weeks before – distance and
+  elevation gain – with a warning when the volume jumps (over +30 %, and over +50 % as a big jump).
 - **Activity calendar**: every day of the last year as a coloured square, GitHub style; a click opens
   that week.
 - **Year in review**: totals with the comparison to the previous year, active days and the longest streak,
@@ -34,7 +37,8 @@ No accounts, no cloud, no tracking.
   - *Records*: running personal bests for 5 km, 10 km, half marathon, marathon, 50 km and 100 km, with
     the best of the last 12 months, the best of every year and the fastest five.
   - *Races*: mark a run as a race (or add a planned one) and see the weeks before it – volume per week,
-    peak week, longest run, taper – compared with the build-up to another race. The list filters by
+    peak week, longest run, taper – compared with the build-up to another race. After a race: the first
+    run and the 4 weeks back, against the build-up and another race. The list filters by
     distance (5 km, 10 km, half, marathon, 50 km, 100 km+).
   - *Fitness*: pace at 150 bpm from road runs with heart rate, per month and now vs. 3 months and a year
     ago, plus pace against heart rate for the last 90 days.

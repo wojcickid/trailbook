@@ -491,3 +491,76 @@ def test_yearly_goal_progress(tmp_path):
     totals = stats.year_totals(db)
     assert totals["run"][2025]["distance"] == 100000 and totals["all"][2026]["distance"] == 224000
     assert totals["walk"][2026]["distance"] == 9000 and 2025 not in totals["walk"]
+
+
+def test_training_load_last_7_days_against_the_usual_week(tmp_path):
+    db = Database(tmp_path / "t.db")
+    today = date(2026, 10, 13)
+    # base: 4 weeks before the last 7 days (9.09–6.10), 40 km and 400 m of climbing a week
+    base = [
+        {**_run(i, f"2026-09-{d:02d}", 20000, 7200), "elevation_gain": 200}
+        for i, d in enumerate((15, 18, 22, 25, 29), 1)
+    ] + [
+        {**_run(10 + i, f"2026-10-{d:02d}", 20000, 7200), "elevation_gain": 200}
+        for i, d in enumerate((2, 6), 1)
+    ]
+    base.append({**_run(20, "2026-09-09", 20000, 7200), "elevation_gain": 200})  # first base day
+    base.append(_run(21, "2026-09-08", 90000, 30000))  # one day too early: not in the base
+    db.upsert_activities(base)
+    assert stats.load(db, "run", today)["base"]["distance"] == 40000  # 8 × 20 km / 4 weeks
+
+    # last 7 days (7.10–13.10): 44 km, but with 1 000 m of climbing
+    db.upsert_activities(
+        [
+            {**_run(30, "2026-10-07", 22000, 8000), "elevation_gain": 500},
+            {**_run(31, "2026-10-13", 22000, 8000), "elevation_gain": 500},
+        ]
+    )
+    d = stats.load(db, "run", today)
+    assert d["recent"]["distance"] == 44000 and d["ratios"]["distance"] == pytest.approx(1.1)
+    assert d["ratios"]["elevation_gain"] == pytest.approx(2.5)
+    assert d["lead"] == "elevation_gain" and d["state"] == "high"  # the climbing decides
+    assert stats.dashboard(db, "run", today)["load"]["state"] == "high"
+
+    # a rolling window: a day later 7.10 drops out of the last 7 days
+    assert stats.load(db, "run", date(2026, 10, 14))["recent"]["distance"] == 22000
+    # time groups compare time, with no elevation
+    assert set(stats.load(db, "all", today)["ratios"]) == {"moving_time"}
+    # too few activities in the base weeks: no comparison
+    assert stats.load(db, "walk", today) is None
+
+
+def test_training_load_states():
+    assert [stats._load_state(x) for x in (1.6, 1.5, 1.35, 1.0, 0.8, 0.5)] == [
+        "high",
+        "high",
+        "rising",
+        "steady",
+        "steady",
+        "lower",
+    ]
+
+
+def test_recovery_after_a_race(tmp_path):
+    db = Database(tmp_path / "t.db")
+    db.upsert_activities(
+        [
+            _run(1, "2026-10-03", 106500, 80000),  # the race
+            _run(2, "2026-10-03", 2000, 700),  # a cool-down the same day: not the first run after
+            _run(3, "2026-10-09", 6000, 2400),  # 6 days later
+            _run(4, "2026-10-11", 10000, 3600),  # week +2
+            _run(5, "2026-10-08", 30000, 9000, sport="Ride"),  # rides do not count
+        ]
+    )
+    race_id = db.add_race("Bison", "2026-10-03", 106500, activity_id=1)
+    r = stats.race_prep(db, race_id, weeks=8, today=date(2026, 10, 13))["recovery"]
+    assert r["first_run"]["id"] == 3 and r["days_to_first_run"] == 6 and r["days_since"] == 10
+    assert [w["week"] for w in r["weeks"]] == [1, 2]  # week +3 has not started yet
+    assert r["weeks"][0]["start"] == "2026-10-04" and r["weeks"][0]["distance"] == 6000
+    assert r["weeks"][1]["distance"] == 10000 and r["weeks"][1]["partial"]
+    assert not r["weeks"][0]["partial"]
+
+    planned = db.add_race("Next", "2026-11-20", 50000)
+    assert stats.race_prep(db, planned, today=date(2026, 10, 13))["recovery"] is None
+    # the day of the race: nothing to show yet
+    assert stats.race_prep(db, race_id, today=date(2026, 10, 3))["recovery"] is None

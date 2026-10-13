@@ -21,7 +21,10 @@ Bez kont, bez chmury, bez śledzenia.
 ## Funkcje
 
 - **Pulpit**: ten tydzień, miesiąc i rok w porównaniu z tym samym okresem rok wcześniej, sumy od
-  początku, kilometry z 12 ostatnich tygodni, seria tygodni z bieganiem, ostatnie aktywności.
+  początku, kilometry (albo przewyższenie, z metrami na km) z 12 ostatnich tygodni, seria tygodni
+  z bieganiem, ostatnie aktywności.
+- **Obciążenie**: ostatnie 7 dni wobec średniego tygodnia z 4 tygodni wcześniej – dystans i przewyższenie –
+  z ostrzeżeniem, gdy objętość skacze (powyżej +30 %, a powyżej +50 % jako duży skok).
 - **Kalendarz aktywności**: każdy dzień ostatniego roku jako kolorowy kwadrat, w stylu GitHuba;
   kliknięcie otwiera ten tydzień.
 - **Rok w liczbach**: sumy z porównaniem do poprzedniego roku, dni aktywne i najdłuższa seria, sporty,
@@ -35,7 +38,7 @@ Bez kont, bez chmury, bez śledzenia.
     z ostatnich 12 miesięcy, najlepszym w każdym roku i pięcioma najszybszymi.
   - *Starty*: oznacz bieg jako start (albo dodaj planowany) i zobacz tygodnie przed nim – kilometry
     w tygodniach, najmocniejszy tydzień, najdłuższy bieg, tapering – w porównaniu z przygotowaniami do
-    innego startu. Listę filtrujesz po dystansie (5 km, 10 km, półmaraton, maraton, 50 km, 100 km+).
+    innego startu. Po starcie: pierwszy bieg i 4 tygodnie powrotu na tle przygotowań i innego startu. Listę filtrujesz po dystansie (5 km, 10 km, półmaraton, maraton, 50 km, 100 km+).
   - *Forma*: tempo przy 150 ud./min z biegów po drodze z tętnem, w miesiącach i teraz wobec 3 miesięcy
     i roku temu, oraz tempo względem tętna z ostatnich 90 dni.
   - *Cele*: roczne cele dla sportu – dystans, czas albo przewyższenie, własna liczba albo „pobić rok X”.

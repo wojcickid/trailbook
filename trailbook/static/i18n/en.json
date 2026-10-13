@@ -352,5 +352,21 @@
   "goals.legend_plan": "plan",
   "goals.legend_projection": "projection",
   "goals.dash": "Goal {year}",
-  "goals.on_dashboard": "Show on the dashboard"
+  "goals.on_dashboard": "Show on the dashboard",
+  "load.title": "7 days vs the usual week",
+  "load.base": "average week of the {n} weeks before",
+  "load.state.high": "Big jump – risk of overload",
+  "load.state.rising": "Rising quickly",
+  "load.state.steady": "Steady",
+  "load.state.lower": "Lighter than usual",
+  "load.note": "Up to +30 % against the usual week is a safe rise; above +50 % the risk of injury grows.",
+  "dash.weekly_elevation": "Elevation gain by week",
+  "dash.climb_avg": "Average {value} a week · {rate}",
+  "recovery.title": "Back after the race",
+  "recovery.first": "First run: day {n} after the race",
+  "recovery.none": "No run yet – {n} days since the race",
+  "recovery.of_prep": "% of build-up",
+  "recovery.partial": "in progress",
+  "recovery.compare": "{name}: first run on day {n}",
+  "recovery.compare_none": "{name}: no run in the 4 weeks after"
 }

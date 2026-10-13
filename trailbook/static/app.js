@@ -338,11 +338,19 @@ function kpi(label, period, d, kind) {
     <div class="sub num">${parts.join(" · ")}</div>
     <div class="sub">${byTime ? change(c.moving_time, p.moving_time, kind, period.start) : change(c.distance, p.distance, kind, period.start)}</div></button>`;
 }
+// climbing per distance: m/km, or ft/mi in imperial units
+const climbRate = (elev, dist) => (units === "imperial" ? `${nf((elev * 3.28084) / (dist / 1000 / KM_PER_MI), 0)} ft/mi` : `${nf(elev / (dist / 1000), 0)} m/km`);
+// the weekly chart can show elevation gain instead of distance where climbing means something
+const hasClimb = (d) => d.measure === "distance" && d.group !== "swim";
+let weeklyMetric = (() => { try { return localStorage.getItem("trailbook.weeklyMetric") || "distance"; } catch { return "distance"; } })();
+
 function weeklyChart(weeks, d) {
-  const byTime = d.measure === "time";
-  // value shown on the bar: km (mi), hours for time groups, km for swimming too (short labels)
-  const value = (w) => (byTime ? w.moving_time / 3600 : (units === "imperial" ? w.distance / KM_PER_MI : w.distance) / 1000);
-  const label = (w) => (byTime ? hours(w.moving_time) : distanceOf(w.distance, d.group));
+  const byTime = d.measure === "time", byClimb = hasClimb(d) && weeklyMetric === "elevation";
+  // value shown on the bar: km (mi), hours for time groups, km for swimming too (short labels), m (ft) of climbing
+  const value = (w) => (byClimb ? w.elevation_gain * (units === "imperial" ? 3.28084 : 1)
+    : byTime ? w.moving_time / 3600 : (units === "imperial" ? w.distance / KM_PER_MI : w.distance) / 1000);
+  const label = (w) => (byClimb ? `${elevation(w.elevation_gain)}${w.distance ? ` · ${climbRate(w.elevation_gain, w.distance)}` : ""}`
+    : byTime ? hours(w.moving_time) : distanceOf(w.distance, d.group));
   weeks = weeks.map((w) => ({ ...w, v: value(w) }));
   const W = 600, H = 170, B = 22, max = Math.max(0.001, ...weeks.map((w) => w.v));
   const bw = W / weeks.length;
@@ -353,10 +361,36 @@ function weeklyChart(weeks, d) {
       (i % 2 === 0 ? `<text x="${x + (bw - 8) / 2}" y="${H - 6}" text-anchor="middle">${esc(date(w.week_start, { day: "numeric", month: "numeric" }))}</text>` : "");
   }).join("")}</svg>`;
 }
+// last 7 days against the average week of the 4 weeks before (computed on the server)
+function loadTile(d) {
+  const L = d.load;
+  if (!L) return "";
+  const main = d.measure === "time" ? "moving_time" : "distance";
+  const fmt = { distance: (m) => distanceOf(m, d.group, 0), moving_time: hours, elevation_gain: (m) => `↑ ${elevation(m)}` };
+  const row = (k) => {
+    const ratio = L.ratios[k];
+    if (ratio === undefined) return "";
+    const pct = ratio === null ? "" : Math.round((ratio - 1) * 100);
+    return `<div class="load-row${k === L.lead ? " lead" : ""}"><span class="k">${esc(t(k === "moving_time" ? "act.time" : k === "distance" ? "act.distance" : "act.elevation"))}</span>
+      <span class="num"><b>${fmt[k](L.recent[k])}</b> <span class="muted">vs ${fmt[k](L.base[k])}</span></span>
+      <span class="num pct">${pct === "" ? "" : `${pct >= 0 ? "+" : "−"}${Math.abs(pct)}%`}</span></div>`;
+  };
+  return `<div class="card load-tile load-${L.state}" title="${esc(t("load.note"))}">
+    <div class="load-head"><span>📈 ${esc(t("load.title"))}</span><b class="load-state">${esc(t(`load.state.${L.state}`))}</b></div>
+    ${row(main)}${row("elevation_gain")}
+    <div class="sub">${esc(t("load.base", { n: L.base_weeks }))}</div></div>`;
+}
+
 function activityRow(a) {
   return `<li data-id="${a.id}"><span class="type" aria-hidden="true">${icon(a.sport_type)}</span>
     <span class="main"><div class="name">${esc(a.name)}${manualMark(a)}</div><div class="meta">${[esc(date(a.start_date_local)), duration(a.moving_time), a.distance ? pace(a.distance, a.moving_time, a.sport_type, a.group) : ""].filter(Boolean).join(" · ")}</div></span>
     <span class="dist num">${a.distance ? distanceOf(a.distance, a.group) : duration(a.moving_time)}</span></li>`;
+}
+
+// under the elevation chart: the average week and climbing per km of the 11 finished weeks
+function climbLine(weeks) {
+  const full = weeks.slice(0, -1), elev = full.reduce((a, w) => a + w.elevation_gain, 0), dist = full.reduce((a, w) => a + w.distance, 0);
+  return dist ? `<div class="muted" style="font-size:14px">${esc(t("dash.climb_avg", { value: elevation(elev / full.length), rate: climbRate(elev, dist) }))}</div>` : "";
 }
 
 let dashGroup = null; // null: the server picks the default group
@@ -378,9 +412,13 @@ async function renderDashboard() {
           <div class="sub num">${esc(t(`count.${d.group}`, { n: all.count }))}${byTime || d.group === "swim" ? "" : ` · ↑ ${elevation(all.elevation_gain)}`}</div>
           <div class="sub">${all.since ? esc(t("dash.since", { date: date(all.since) })) : ""}</div></button>
       </div>
+      ${loadTile(d)}
       <div id="goalTiles" class="goal-tiles" hidden></div>
       <div class="grid dash">
-        <section class="card"><h2>${esc(t(byTime ? "dash.weekly_time" : "dash.weekly"))}</h2>${weeklyChart(d.weekly, d)}
+        <section class="card"><div class="weekly-head"><h2>${esc(t(byTime ? "dash.weekly_time" : hasClimb(d) && weeklyMetric === "elevation" ? "dash.weekly_elevation" : "dash.weekly"))}</h2>
+          ${hasClimb(d) ? `<div class="seg">${["distance", "elevation"].map((m) => `<button class="${m === weeklyMetric ? "on" : ""}" data-wm="${m}">${m === "distance" ? (units === "imperial" ? "mi" : "km") : `↑ ${units === "imperial" ? "ft" : "m"}`}</button>`).join("")}</div>` : ""}</div>
+          ${weeklyChart(d.weekly, d)}
+          ${hasClimb(d) && weeklyMetric === "elevation" ? climbLine(d.weekly) : ""}
           <div class="muted" style="font-size:14px">${esc(t("dash.streak", { n: d.streak_weeks }))}</div></section>
         <section class="card"><h2>${esc(t("dash.recent"))}</h2><ul class="list">${d.recent.map(activityRow).join("")}</ul></section>
       </div>
@@ -392,6 +430,11 @@ async function renderDashboard() {
   view.querySelectorAll(".list li").forEach((li) => (li.onclick = () => { location.hash = "#activities"; pendingDetail = +li.dataset.id; }));
   renderCalendarCard(d.group);
   renderGoalTiles();
+  view.querySelectorAll("[data-wm]").forEach((b) => (b.onclick = () => {
+    weeklyMetric = b.dataset.wm;
+    try { localStorage.setItem("trailbook.weeklyMetric", weeklyMetric); } catch { /* storage blocked */ }
+    renderDashboard();
+  }));
   view.querySelectorAll("[data-period]").forEach((b) => (b.onclick = () => {
     per = { kind: b.dataset.period, anchor: null, group: d.group };
     location.hash = periodHash();
@@ -1176,7 +1219,7 @@ async function renderRacePrep(raceId, weeks = null, compareId = null) {
   const p = await api("GET", `/api/races/${raceId}/prep?weeks=${weeks}`);
   const other = compareId ? await api("GET", `/api/races/${compareId}/prep?weeks=${weeks}`) : null;
   const r = p.race, s = p.summary, raceIds = new Set(list.map((x) => x.activity?.id).filter(Boolean));
-  detailPool = [r.activity, s.longest, s.peak_week?.longest, ...p.weeks.map((w) => w.longest)].filter(Boolean);
+  detailPool = [r.activity, s.longest, s.peak_week?.longest, ...p.weeks.map((w) => w.longest), p.recovery?.first_run].filter(Boolean);
   const km = (m) => (units === "imperial" ? m / KM_PER_MI : m) / 1000;
   const W = 600, H = 190, B = 22, max = Math.max(1, ...p.weeks.map((w) => km(w.distance)), ...(other ? other.weeks.map((w) => km(w.distance)) : []));
   const bw = W / p.weeks.length, gap = Math.min(12, bw * 0.3), labelEvery = p.weeks.length > 16 ? 2 : 1;
@@ -1206,6 +1249,7 @@ async function renderRacePrep(raceId, weeks = null, compareId = null) {
     <div class="grid">
       <div class="kpis six">${tiles.map(([v, k]) => `<div class="card kpi"><div class="lbl">${esc(t(k))}</div><div class="val num">${v}</div></div>`).join("")}</div>
       ${s.taper !== null ? `<div class="card muted" style="font-size:14px">${esc(t("races.taper", { pct: Math.round(s.taper * 100) }))}</div>` : ""}
+      ${recoveryCard(p, other)}
       <section class="card"><h2>${esc(t("races.weekly"))}${other ? ` <span class="legend-cmp">▬ ${esc(other.race.name)}</span>` : ""}</h2>${chart}</section>
       <section class="card"><table class="weeks num"><thead><tr><th>${esc(t("races.week"))}</th><th class="r">${esc(t("act.distance"))}</th>
         <th class="r">${esc(t("act.time"))}</th><th class="r">${esc(t("races.runs"))}</th><th>${esc(t("races.longest"))}</th></tr></thead><tbody>
@@ -1223,6 +1267,25 @@ async function renderRacePrep(raceId, weeks = null, compareId = null) {
     await api("DELETE", `/api/races/${raceId}`); racesCache = null; location.hash = "#races";
   };
   view.querySelectorAll("[data-id]").forEach((el) => (el.onclick = () => showDetail(+el.dataset.id)));
+}
+
+// after a past race: the first run and the 4 weeks after, against the average week of the build-up
+function recoveryCard(p, other) {
+  const rc = p.recovery;
+  if (!rc) return "";
+  const base = p.summary.per_week, orc = other?.recovery;
+  const first = rc.first_run
+    ? `${esc(t("recovery.first", { n: rc.days_to_first_run }))}<br>${esc(date(rc.first_run.start_date_local, { day: "numeric", month: "short" }))}, ${distance(rc.first_run.distance, 1)} <button class="link" data-id="${rc.first_run.id}">${esc(t("races.show"))}</button>`
+    : esc(t("recovery.none", { n: rc.days_since }));
+  const cmp = orc ? `<br><span class="cmp-txt">▬ ${esc(orc.first_run ? t("recovery.compare", { name: other.race.name, n: orc.days_to_first_run }) : t("recovery.compare_none", { name: other.race.name }))}</span>` : "";
+  return `<section class="card recovery"><h2>${esc(t("recovery.title"))}</h2><p style="margin-top:0">${first}${cmp}</p>
+    ${rc.weeks.length ? `<table class="weeks num"><thead><tr><th>${esc(t("races.week"))}</th><th class="r">${esc(t("act.distance"))}</th><th class="r runs">${esc(t("races.runs"))}</th>
+      ${base ? `<th class="r">${esc(t("recovery.of_prep"))}</th>` : ""}${orc ? `<th class="r cmp-txt" title="${esc(other.race.name)}">▬</th>` : ""}</tr></thead><tbody>
+      ${rc.weeks.map((w, i) => `<tr class="${w.partial ? "future" : ""}"><td>+${w.week}<small>${esc(date(w.start, { day: "numeric", month: "short" }))}${w.partial ? ` · ${esc(t("recovery.partial"))}` : ""}</small></td>
+        <td class="r">${w.distance ? distance(w.distance, 1) : "–"}</td><td class="r runs">${w.runs || "–"}</td>
+        ${base ? `<td class="r">${Math.round((w.distance / base) * 100)}%</td>` : ""}
+        ${orc ? `<td class="r cmp-txt">${orc.weeks[i] ? (orc.weeks[i].distance ? distance(orc.weeks[i].distance, 1) : "–") : ""}</td>` : ""}</tr>`).join("")}</tbody></table>` : ""}
+  </section>`;
 }
 
 // mark / unmark an activity as a race, from the activity details

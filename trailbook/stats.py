@@ -63,6 +63,57 @@ def _streak(db: Database, group: str, today: date) -> int:
     return streak
 
 
+# --- training load: the last 7 days against the usual week ---------------------------------------
+
+LOAD_BASE_WEEKS = 4
+LOAD_MIN_BASE_ACTIVITIES = 3  # fewer activities in the base weeks say nothing about the usual week
+# ratio of the last 7 days to the average week before them; > 1.3 is a quick rise, > 1.5 a big jump
+LOAD_HIGH, LOAD_RISING, LOAD_LOWER = 1.5, 1.3, 0.8
+LOAD_MIN_ELEVATION = 100  # metres per base week; below it, elevation ratios are noise
+
+
+def _load_state(ratio: float) -> str:
+    if ratio >= LOAD_HIGH:
+        return "high"
+    if ratio >= LOAD_RISING:
+        return "rising"
+    return "steady" if ratio >= LOAD_LOWER else "lower"
+
+
+def load(db: Database, group: str, today: date | None = None) -> dict[str, Any] | None:
+    """The last 7 days (today included) against the average week of the 4 weeks before them. Rolling
+    windows rather than calendar weeks, so a Monday does not look like a sudden drop. Distance groups
+    are compared by distance and elevation gain (except swimming), the others by time. None when the
+    base weeks hold too few activities."""
+    today = today or date.today()
+    recent = _totals(db, group, today - timedelta(days=6), today)
+    base_total = _totals(
+        db, group, today - timedelta(days=7 * (LOAD_BASE_WEEKS + 1) - 1), today - timedelta(days=7)
+    )
+    if base_total["count"] < LOAD_MIN_BASE_ACTIVITIES:
+        return None
+    base = {
+        k: base_total[k] / LOAD_BASE_WEEKS for k in ("count", "distance", "moving_time", "elevation_gain")
+    }
+    main = "distance" if group in sports.DISTANCE_GROUPS else "moving_time"
+    ratios = {main: recent[main] / base[main] if base[main] else None}
+    if main == "distance" and group != "swim" and base["elevation_gain"] >= LOAD_MIN_ELEVATION:
+        ratios["elevation_gain"] = recent["elevation_gain"] / base["elevation_gain"]
+    known = {k: v for k, v in ratios.items() if v is not None}
+    if not known:
+        return None
+    # the measure that rose the most decides: a flat week with twice the climbing is still a jump
+    lead = max(known, key=known.get)
+    return {
+        "recent": recent,
+        "base": base,
+        "base_weeks": LOAD_BASE_WEEKS,
+        "ratios": ratios,
+        "lead": lead,
+        "state": _load_state(known[lead]),
+    }
+
+
 RECENT_DAYS = 365  # the dashboard only offers groups with activity in this window
 
 
@@ -124,6 +175,7 @@ def dashboard(db: Database, group: str | None = None, today: date | None = None)
         "all_time": _totals(db, group, date(1970, 1, 1), today) | {"since": first[:10] if first else None},
         "weekly": _weekly(db, group, today, 12),
         "streak_weeks": _streak(db, group, today),
+        "load": load(db, group, today),
         "recent": recent,
     }
 
@@ -637,6 +689,7 @@ def race_prep(
     return {
         "race": race,
         "weeks": rows_out,
+        "recovery": _recovery(db, race_day, today) if race_day < today else None,
         "summary": {
             "distance": total,
             "per_week": total / len(done) if done else 0,
@@ -647,6 +700,51 @@ def race_prep(
             "longest": longest,
             "taper": taper,
         },
+    }
+
+
+RECOVERY_WEEKS = 4
+
+
+def _recovery(db: Database, race_day: date, today: date) -> dict[str, Any]:
+    """After a race: the first run after race day and the running volume of the 4 weeks after it
+    (week +1 = the 7 days after race day). Weeks that have not ended yet are marked."""
+    where, params = sports.sql_filter("run")
+    after = (race_day + timedelta(days=1)).isoformat()
+    with db.connect() as conn:
+        first = conn.execute(
+            "SELECT id, name, sport_type, start_date_local, distance, moving_time, elapsed_time, "
+            f"elevation_gain FROM activities WHERE {where} AND start_date_local >= ? "
+            "ORDER BY start_date_local LIMIT 1",
+            (*params, after),
+        ).fetchone()
+    weeks = []
+    for i in range(1, RECOVERY_WEEKS + 1):
+        start = race_day + timedelta(days=7 * (i - 1) + 1)
+        end = start + timedelta(days=6)
+        if start > today:
+            break
+        totals = _totals(db, "run", start, min(end, today))
+        weeks.append(
+            {
+                "week": i,
+                "start": start.isoformat(),
+                "end": end.isoformat(),
+                "partial": end > today,
+                "runs": totals["count"],
+                "distance": totals["distance"],
+                "moving_time": totals["moving_time"],
+                "elevation_gain": totals["elevation_gain"],
+            }
+        )
+    first_run = _with_group(dict(first)) if first else None
+    return {
+        "first_run": first_run,
+        "days_to_first_run": (date.fromisoformat(first_run["start_date_local"][:10]) - race_day).days
+        if first_run
+        else None,
+        "days_since": (today - race_day).days,
+        "weeks": weeks,
     }
 
 

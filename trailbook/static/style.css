@@ -178,7 +178,7 @@ a.chip.on { color: var(--on-accent); }
 .race .nm small { display: block; font-weight: 400; color: var(--muted); font-size: 13px; }
 .race .res { font-weight: 700; }
 .prep-bar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
-.prep-bar select { width: auto; }
+.prep-bar select { width: auto; min-width: 0; max-width: 100%; text-overflow: ellipsis; }
 .prep-bar .danger { margin-left: auto; }
 button.link { border: 0; background: none; padding: 0; color: var(--accent); font-weight: 600; cursor: pointer; text-decoration: underline; }
 svg.bars rect.future { fill: var(--line); }
@@ -187,7 +187,7 @@ svg.bars rect.cmp { fill: var(--warn); }
 table.weeks { width: 100%; border-collapse: collapse; font-size: 14px; }
 table.weeks th { text-align: left; color: var(--muted); font-weight: 600; font-size: 12px; padding: 6px; border-bottom: 1px solid var(--line); }
 table.weeks td { padding: 7px 6px; border-bottom: 1px solid var(--line); }
-table.weeks .r { text-align: right; }
+table.weeks .r { text-align: right; white-space: nowrap; }
 table.weeks td small { color: var(--muted); margin-left: 8px; }
 table.weeks tr.future td { color: var(--muted); }
 .race-toggle { margin: 4px 0 12px; }
@@ -364,3 +364,27 @@ button.link.danger-link { color: var(--bad); font-size: 14px; }
 .goal-tile-head { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; margin-bottom: 8px; }
 .goal-tile-head span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .goal-tile .sub { font-size: 13px; color: var(--muted); margin-top: 6px; }
+
+/* training load tile: last 7 days against the usual week */
+.load-tile { font-size: 14px; }
+.load-head { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 8px; color: var(--muted); }
+.load-state { white-space: nowrap; }
+.load-high .load-state { color: var(--bad); } .load-rising .load-state { color: var(--warn); }
+.load-steady .load-state { color: var(--accent); } .load-lower .load-state { color: var(--muted); }
+.load-row { display: flex; align-items: baseline; gap: 10px; padding: 3px 0; }
+.load-row .k { color: var(--muted); min-width: 92px; }
+.load-row .pct { margin-left: auto; font-weight: 600; }
+.load-high .load-row.lead .pct { color: var(--bad); } .load-rising .load-row.lead .pct { color: var(--warn); }
+.load-tile .sub { font-size: 12px; color: var(--muted); margin-top: 6px; }
+/* weekly chart: distance or elevation */
+.weekly-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.weekly-head h2 { margin-bottom: 0; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; flex: none; }
+.seg button { border: 0; border-radius: 0; background: transparent; color: var(--muted); padding: 4px 12px; font-size: 13px; min-height: 0; }
+.seg button.on { background: var(--accent-soft); color: var(--text); font-weight: 600; }
+.cmp-txt { color: var(--warn); }
+.recovery td { white-space: nowrap; }
+.recovery table.weeks th, .recovery table.weeks td { padding-left: 4px; padding-right: 4px; }
+/* on narrow phones the number of runs gives way to the comparison */
+@media (max-width: 479px) { .recovery .runs { display: none; } }
+.recovery td small { display: block; margin-left: 0; }

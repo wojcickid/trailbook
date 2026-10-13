@@ -352,5 +352,21 @@
   "goals.legend_plan": "plan",
   "goals.legend_projection": "prognoza",
   "goals.dash": "Cel {year}",
-  "goals.on_dashboard": "Pokaż na pulpicie"
+  "goals.on_dashboard": "Pokaż na pulpicie",
+  "load.title": "7 dni vs zwykły tydzień",
+  "load.base": "średni tydzień z {n} tyg. wcześniej",
+  "load.state.high": "Duży skok – ryzyko przeciążenia",
+  "load.state.rising": "Szybki wzrost",
+  "load.state.steady": "W normie",
+  "load.state.lower": "Lżej niż zwykle",
+  "load.note": "Do +30 % względem zwykłego tygodnia to bezpieczny wzrost; powyżej +50 % rośnie ryzyko kontuzji.",
+  "dash.weekly_elevation": "Przewyższenie w tygodniach",
+  "dash.climb_avg": "Średnio {value} na tydzień · {rate}",
+  "recovery.title": "Powrót po starcie",
+  "recovery.first": "Pierwszy bieg: {n}. dzień po starcie",
+  "recovery.none": "Jeszcze bez biegu – dni od startu: {n}",
+  "recovery.of_prep": "% przygot.",
+  "recovery.partial": "trwa",
+  "recovery.compare": "{name}: pierwszy bieg {n}. dnia",
+  "recovery.compare_none": "{name}: bez biegu w 4 tyg. po starcie"
 }
