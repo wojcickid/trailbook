@@ -6,6 +6,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-10-13
+
 ### Added
 - The "This month" tile on the dashboard also compares with the previous month up to the same day
   ("MTD vs Sep"); on a day the previous month does not have, with the whole of it.
@@ -211,7 +213,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - Demo mode with generated, made-up activities.
 - Docker image and Compose file.
 
-[Unreleased]: https://github.com/wojcickid/trailbook/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/wojcickid/trailbook/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/wojcickid/trailbook/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/wojcickid/trailbook/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/wojcickid/trailbook/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/wojcickid/trailbook/compare/v0.6.0...v0.7.0
