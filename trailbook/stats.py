@@ -37,6 +37,22 @@ def _period(db: Database, group: str, start: date, today: date) -> dict[str, Any
     }
 
 
+def _month_to_date(db: Database, group: str, today: date) -> dict[str, Any]:
+    """This month so far, also against the previous month up to the same day (its last day when it is
+    shorter, so 31 October compares with the whole of September)."""
+    start = today.replace(day=1)
+    previous = _add_months(start, -1)
+    try:
+        previous_end = previous.replace(day=today.day)
+    except ValueError:  # the previous month is shorter
+        previous_end = start - timedelta(days=1)
+    return {
+        **_period(db, group, start, today),
+        "previous_month_start": previous.isoformat(),
+        "previous_month": _totals(db, group, previous, previous_end),
+    }
+
+
 def _weekly(db: Database, group: str, today: date, weeks: int) -> list[dict[str, Any]]:
     monday = today - timedelta(days=today.weekday())
     out = []
@@ -170,7 +186,7 @@ def dashboard(db: Database, group: str | None = None, today: date | None = None)
         "groups": counts,
         "measure": "distance" if group in sports.DISTANCE_GROUPS else "time",
         "week": _period(db, group, today - timedelta(days=today.weekday()), today),
-        "month": _period(db, group, today.replace(day=1), today),
+        "month": _month_to_date(db, group, today),
         "year": _period(db, group, today.replace(month=1, day=1), today),
         "all_time": _totals(db, group, date(1970, 1, 1), today) | {"since": first[:10] if first else None},
         "weekly": _weekly(db, group, today, 12),

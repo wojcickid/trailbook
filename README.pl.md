@@ -20,9 +20,9 @@ Bez kont, bez chmury, bez śledzenia.
 
 ## Funkcje
 
-- **Pulpit**: ten tydzień, miesiąc i rok w porównaniu z tym samym okresem rok wcześniej, sumy od
-  początku, kilometry (albo przewyższenie, z metrami na km) z 12 ostatnich tygodni, seria tygodni
-  z bieganiem, ostatnie aktywności.
+- **Pulpit**: ten tydzień, miesiąc i rok w porównaniu z tym samym okresem rok wcześniej (miesiąc także
+  z poprzednim miesiącem), sumy od początku, kilometry (albo przewyższenie, z metrami na km) z 12 ostatnich
+  tygodni, seria tygodni z bieganiem, ostatnie aktywności.
 - **Obciążenie**: ostatnie 7 dni wobec średniego tygodnia z 4 tygodni wcześniej – dystans i przewyższenie –
   z ostrzeżeniem, gdy objętość skacze (powyżej +30 %, a powyżej +50 % jako duży skok).
 - **Kalendarz aktywności**: każdy dzień ostatniego roku jako kolorowy kwadrat, w stylu GitHuba;

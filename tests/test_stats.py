@@ -564,3 +564,23 @@ def test_recovery_after_a_race(tmp_path):
     assert stats.race_prep(db, planned, today=date(2026, 10, 13))["recovery"] is None
     # the day of the race: nothing to show yet
     assert stats.race_prep(db, race_id, today=date(2026, 10, 3))["recovery"] is None
+
+
+def test_month_to_date_against_the_previous_month(tmp_path):
+    db = Database(tmp_path / "t.db")
+    db.upsert_activities(
+        [
+            _run(1, "2026-09-05", 10000, 3600),
+            _run(2, "2026-09-13", 8000, 3000),  # the same day of the month as today: counts
+            _run(3, "2026-09-14", 30000, 9000),  # after it: not in the comparison
+            _run(4, "2026-10-02", 12000, 4000),
+        ]
+    )
+    m = stats.dashboard(db, "run", today=date(2026, 10, 13))["month"]
+    assert m["current"]["distance"] == 12000 and m["previous_month"]["distance"] == 18000
+    assert m["previous_month_start"] == "2026-09-01"
+    # 31 October: September has 30 days, so the whole of it
+    m = stats.dashboard(db, "run", today=date(2026, 10, 31))["month"]
+    assert m["previous_month"]["distance"] == 48000
+    # January compares with December of the year before
+    assert stats.dashboard(db, "run", today=date(2027, 1, 5))["month"]["previous_month_start"] == "2026-12-01"

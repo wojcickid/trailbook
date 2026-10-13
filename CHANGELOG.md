@@ -6,6 +6,10 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- The "This month" tile on the dashboard also compares with the previous month up to the same day
+  ("MTD vs Sep"); on a day the previous month does not have, with the whole of it.
+
 ## [0.9.0] - 2026-10-13
 
 ### Added

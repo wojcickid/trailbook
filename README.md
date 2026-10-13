@@ -20,9 +20,9 @@ No accounts, no cloud, no tracking.
 
 ## Features
 
-- **Dashboard**: this week, month and year compared with the same period last year, all-time totals,
-  weekly distance (or elevation gain, with metres per km) for the last 12 weeks, streak of weeks with at
-  least one run, recent activities.
+- **Dashboard**: this week, month and year compared with the same period last year (the month also with
+  the previous month), all-time totals, weekly distance (or elevation gain, with metres per km) for the
+  last 12 weeks, streak of weeks with at least one run, recent activities.
 - **Training load**: the last 7 days against the average week of the 4 weeks before – distance and
   elevation gain – with a warning when the volume jumps (over +30 %, and over +50 % as a big jump).
 - **Activity calendar**: every day of the last year as a coloured square, GitHub style; a click opens
