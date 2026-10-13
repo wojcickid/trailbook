@@ -16,8 +16,10 @@ async function loadLanguage(code) {
   document.documentElement.lang = code;
   document.querySelectorAll("[data-i18n]").forEach((el) => (el.textContent = t(el.dataset.i18n)));
 }
+// a count of exactly one uses the "<key>.one" text when there is one ("1 run", "za 1 dzień")
 function t(key, vars = {}) {
-  return (strings[key] ?? key).replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? "");
+  const text = (vars.n === 1 && strings[`${key}.one`]) || strings[key] || key;
+  return text.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? "");
 }
 // like t(), but some variables are trusted HTML (links); everything else is escaped
 function th(key, html = {}) {

@@ -10,6 +10,10 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - The "This month" tile on the dashboard also compares with the previous month up to the same day
   ("MTD vs Sep"); on a day the previous month does not have, with the whole of it.
 
+### Fixed
+- Counts of one in the singular: "1 run" instead of "1 runs", "in 1 day", and in Polish "za 1 dzień",
+  "1 dzień z rzędu".
+
 ## [0.9.0] - 2026-10-13
 
 ### Added
