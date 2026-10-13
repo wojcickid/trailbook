@@ -6,6 +6,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-10-13
+
 ### Added
 - Training load on the dashboard: the last 7 days against the average week of the 4 weeks before them
   (rolling windows, so a Monday does not look like a drop), by distance and elevation gain for distance
@@ -201,7 +203,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - Demo mode with generated, made-up activities.
 - Docker image and Compose file.
 
-[Unreleased]: https://github.com/wojcickid/trailbook/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/wojcickid/trailbook/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/wojcickid/trailbook/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/wojcickid/trailbook/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/wojcickid/trailbook/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/wojcickid/trailbook/compare/v0.5.1...v0.6.0
