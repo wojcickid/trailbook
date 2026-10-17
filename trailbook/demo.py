@@ -120,6 +120,47 @@ def generate(end: date | None = None, days: int = 900, seed: int = 42) -> list[d
     return out
 
 
+def plan(today: date | None = None) -> list[dict[str, Any]]:
+    """A training plan from two weeks ago to four weeks ahead, in the rhythm of the made-up history."""
+    today = today or date.today()
+    monday = today - timedelta(days=today.weekday())
+    out = []
+    for week in range(-2, 4):
+        start = monday + timedelta(weeks=week)
+        light = week == 1  # a lighter week now and then
+        long_km = 14 if light else 16 + 2 * (week + 2)
+        workouts = [
+            (1, "18:00", "easy", "Easy run", 8, None, "Heart rate under 140."),
+            (
+                3,
+                "18:00",
+                "quality" if week % 2 else "easy",
+                "Hills" if week % 2 else "Easy run",
+                10,
+                None,
+                "6× 1 min uphill hard, jog down." if week % 2 else "",
+            ),
+            (4, "18:00", "strength", "Strength", None, 30 * 60, "Squats, lunges, calf raises, plank."),
+            (5, "09:00", "quality" if week % 3 == 0 else "easy", "parkrun", 5, None, ""),
+            (6, "07:30", "long", "Long run", long_km, None, "Easy, eat every 40 min."),
+        ]
+        if light:
+            workouts[1] = (3, "18:00", "rest", "Rest", None, None, "")
+        for weekday, time, kind, title, km, seconds, notes in workouts:
+            out.append(
+                {
+                    "date": (start + timedelta(days=weekday)).isoformat(),
+                    "time": time,
+                    "kind": kind,
+                    "title": title,
+                    "distance": km * 1000 if km else None,
+                    "duration": seconds,
+                    "notes": notes,
+                }
+            )
+    return out
+
+
 def _route(rnd: random.Random, km: float, heading: float, loop: bool) -> list[tuple[float, float]]:
     """A wobbly loop (or out-and-back) of about ``km`` starting near HOME."""
     lat0, lon0 = HOME[0] + rnd.gauss(0, 0.002), HOME[1] + rnd.gauss(0, 0.003)

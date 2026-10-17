@@ -31,6 +31,11 @@ No accounts, no cloud, no tracking.
   sports, the most active month and weekday, time of day, the longest and highest activities, the best
   results on race distances (personal bests marked) and the calendar of the year.
 - **Activities**: a list on phones; a sortable table with a detail panel on wide screens.
+- **Training plan**: workouts planned on days – easy, long, hard, race, strength, cross-training or rest,
+  with a time, distance or duration and notes – shown week by week against what you did: runs on the day
+  of a planned run count as done, missed ones show up, and strength at home can be ticked by hand. Each
+  week compares planned and run kilometres, the dashboard shows today's workout and the next one. Add
+  workouts one by one or import a whole plan as JSON (`POST /api/plan` does the same).
 - **Heatmap**: all your routes on one map, filtered by sport and year – the paths you use most glow
   brightest. Click a route for its details; each activity also shows a small map of its route.
 - **Results**:

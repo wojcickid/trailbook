@@ -143,7 +143,7 @@ function route(notice) {
   document.querySelectorAll(".nav a").forEach((a) => a.classList.toggle("on", a.dataset.view === (["period", "year"].includes(view) ? "dashboard" : ["races", "form", "goals"].includes(view) ? "records" : view)));
   renderBanner(notice);
   ({ dashboard: renderDashboard, activities: renderActivities, settings: renderSettings, period: renderPeriod, records: renderRecords, map: renderMap, year: renderYear,
-    races: () => renderRaces(/^\d+$/.test(rest[0] || "") ? +rest[0] : null), form: renderForm, goals: renderGoals }[view] || renderDashboard)();
+    races: () => renderRaces(/^\d+$/.test(rest[0] || "") ? +rest[0] : null), form: renderForm, goals: renderGoals, plan: renderPlan }[view] || renderDashboard)();
 }
 window.addEventListener("hashchange", () => route());
 
@@ -422,6 +422,7 @@ async function renderDashboard() {
           <div class="sub num">${esc(t(`count.${d.group}`, { n: all.count }))}${byTime || d.group === "swim" ? "" : ` · ↑ ${elevation(all.elevation_gain)}`}</div>
           <div class="sub">${all.since ? esc(t("dash.since", { date: date(all.since) })) : ""}</div></button>
       </div>
+      ${planTile(d.plan)}
       ${loadTile(d)}
       <div id="goalTiles" class="goal-tiles" hidden></div>
       <div class="grid dash">
@@ -1526,6 +1527,236 @@ async function renderGoalTiles() {
       ${goalBar(g, true)}
       <div class="sub">${esc(t(`goals.state.${g.state}`))}${g.state !== "done" && g.need_per_week ? ` · ${esc(t("goals.need_short", { value: goalValue(g.need_per_week, g, 1) }))}` : ""}</div></a>`).join("");
   box.hidden = false;
+}
+
+// ---------- training plan: planned workouts week by week, compared with what was done ----------
+
+const PLAN_KINDS = ["easy", "long", "quality", "race", "strength", "cross", "rest"];
+const RUN_KINDS = new Set(["easy", "long", "quality", "race"]);
+const KIND_ICON = { easy: "🏃", long: "⛰️", quality: "⚡", race: "🏁", strength: "💪", cross: "🚴", rest: "😴" };
+const STATE_MARK = { done: "✓", skipped: "–", missed: "✗", today: "●" };
+const planDay = (iso, opts = { weekday: "short", day: "numeric", month: "short" }) => date(`${iso}T12:00`, opts);
+const planWhat = (w) => [w.distance ? distance(w.distance, w.distance % 1000 ? 1 : 0) : "", w.duration ? hours(w.duration).replace(/^0 h /, "") + (w.duration < 3600 ? " min" : "") : ""].filter(Boolean).join(" · ");
+const doneDistance = (w) => w.activities.reduce((s, a) => s + a.distance, 0);
+let planOpen = null; // the workout whose details are shown
+
+function workoutRow(w) {
+  const done = w.state === "done" && w.activities?.length ? doneDistance(w) : 0;
+  const result = w.state === "done" ? (done ? distance(done, 1) : esc(t("plan.state.done")))
+    : ["skipped", "missed", "today"].includes(w.state) ? esc(t(`plan.state.${w.state}`)) : "";
+  return `<li class="pw state-${w.state} kind-${w.kind}${w.id === planOpen ? " open" : ""}" data-w="${w.id}">
+    <span class="pw-day">${esc(planDay(w.date, { weekday: "short" }))}<small>${esc(planDay(w.date, { day: "numeric", month: "short" }))}</small></span>
+    <span class="main"><div class="name">${KIND_ICON[w.kind]} ${esc(w.title || t(`plan.kind.${w.kind}`))}</div>
+      <div class="meta">${[w.time, t(`plan.kind.${w.kind}`), planWhat(w)].filter(Boolean).map(esc).join(" · ")}</div></span>
+    <span class="pw-res num">${STATE_MARK[w.state] ? `<i>${STATE_MARK[w.state]}</i> ` : ""}${result}</span></li>
+    ${w.id === planOpen ? workoutDetail(w) : ""}`;
+}
+
+function workoutDetail(w) {
+  const marked = w.status !== null;
+  return `<li class="pw-detail">
+    ${w.notes ? `<p class="pw-notes">${esc(w.notes)}</p>` : ""}
+    ${w.activities?.length ? `<ul class="list">${w.activities.map(activityRow).join("")}</ul>` : ""}
+    <div class="pw-buttons">
+      ${w.kind !== "rest" && w.state !== "done" ? `<button data-status="done">✓ ${esc(t("plan.mark_done"))}</button>` : ""}
+      ${w.kind !== "rest" && !["done", "skipped"].includes(w.state) ? `<button data-status="skipped">${esc(t("plan.mark_skipped"))}</button>` : ""}
+      ${marked ? `<button data-status="">${esc(t("plan.mark_clear"))}</button>` : ""}
+      <button data-edit>${esc(t("plan.edit"))}</button>
+      <button class="link danger-link" data-delete>${esc(t("plan.delete"))}</button>
+    </div></li>`;
+}
+
+function weekCard(wk, today) {
+  const past = wk.end < today;
+  const pct = wk.planned_distance ? Math.min(100, (wk.done_distance / wk.planned_distance) * 100) : 0;
+  const range = `${planDay(wk.start, { day: "numeric", month: "short" })} – ${planDay(wk.end, { day: "numeric", month: "short" })}`;
+  const extra = wk.extra.map((a) => `<li class="pw extra" data-id="${a.id}"><span class="pw-day">${esc(planDay(a.start_date_local.slice(0, 10), { weekday: "short" }))}<small>${esc(planDay(a.start_date_local.slice(0, 10), { day: "numeric", month: "short" }))}</small></span>
+      <span class="main"><div class="name">${icon(a.sport_type)} ${esc(a.name)}</div><div class="meta">${esc(t("plan.extra"))}</div></span>
+      <span class="pw-res num">${distance(a.distance, 1)}</span></li>`);
+  const rows = [...wk.workouts.map((w) => ({ day: w.date, html: workoutRow(w) })), ...wk.extra.map((a, i) => ({ day: a.start_date_local.slice(0, 10), html: extra[i] }))]
+    .sort((a, b) => a.day.localeCompare(b.day)).map((r) => r.html).join("");
+  return `<details class="card plan-week${wk.current ? " current" : ""}${past ? " past" : ""}" id="wk-${wk.start}" ${past ? "" : "open"}>
+    <summary><span class="plan-week-name">${esc(range)}${wk.current ? ` <b>· ${esc(t("plan.this_week"))}</b>` : ""}</span>
+      <span class="num plan-week-km">${wk.planned_distance ? `${distance(wk.done_distance, 0)} / ${distance(wk.planned_distance, 0)}` : wk.done_distance ? distance(wk.done_distance, 0) : ""}</span></summary>
+    ${wk.planned_distance ? `<div class="goal-bar small"><div style="width:${pct}%"></div></div>` : ""}
+    ${rows ? `<ul class="list plan-list">${rows}</ul>` : `<p class="muted">${esc(t("plan.week_empty"))}</p>`}
+  </details>`;
+}
+
+async function renderPlan() {
+  const view = $("#view");
+  const p = await api("GET", "/api/plan");
+  const all = p.weeks.flatMap((wk) => wk.workouts);
+  const tot = p.totals;
+  detailPool = p.weeks.flatMap((wk) => [...wk.workouts.flatMap((w) => w.activities), ...wk.extra]);
+  view.innerHTML = `<div class="acts-head"><h1>${esc(t("plan.title"))}</h1>
+      <div class="plan-actions"><button class="primary" id="pAdd">+ ${esc(t("plan.add"))}</button><button id="pImport">${esc(t("plan.import"))}</button></div></div>
+    <div class="grid" style="max-width:860px">
+      ${p.range ? `<section class="card plan-sum">
+        <div class="muted">${esc(planDay(p.range.first, { day: "numeric", month: "short" }))} – ${esc(planDay(p.range.last, { day: "numeric", month: "short", year: "numeric" }))}</div>
+        <div class="plan-sum-row"><span>${esc(t("plan.planned_km"))}</span><b class="num">${distance(tot.planned_distance, 0)}</b></div>
+        <div class="plan-sum-row"><span>${esc(t("plan.to_date"))}</span><b class="num">${distance(tot.done_distance, 0)} / ${distance(tot.planned_to_date, 0)}</b></div>
+        ${tot.planned_to_date ? `<div class="goal-bar small"><div style="width:${Math.min(100, (tot.done_distance / tot.planned_to_date) * 100)}%"></div></div>` : ""}
+        <div class="plan-sum-row"><span>${esc(t("plan.workouts_done"))}</span><b class="num">${tot.past_done} / ${tot.past_count}</b></div>
+      </section>` : `<div class="card muted">${esc(t("plan.empty"))}</div>`}
+      ${all.length ? p.weeks.map((wk) => weekCard(wk, p.today)).join("") : ""}
+      ${p.range ? `<div><button class="danger" id="pClear">${esc(t("plan.delete_all"))}</button></div>` : ""}
+    </div>`;
+  $("#pAdd").onclick = () => workoutForm();
+  $("#pImport").onclick = () => importPlanForm();
+  if ($("#pClear")) $("#pClear").onclick = async () => {
+    if (!confirm(t("plan.delete_all_confirm"))) return;
+    await api("DELETE", "/api/plan");
+    renderPlan();
+  };
+  const byId = Object.fromEntries(all.map((w) => [w.id, w]));
+  view.querySelectorAll(".pw[data-w]").forEach((li) => (li.onclick = () => {
+    planOpen = planOpen === +li.dataset.w ? null : +li.dataset.w;
+    renderPlan();
+  }));
+  view.querySelectorAll(".pw.extra[data-id], .pw-detail .list li").forEach((li) => (li.onclick = () => { location.hash = "#activities"; pendingDetail = +li.dataset.id; }));
+  const open = byId[planOpen];
+  if (open) {
+    view.querySelectorAll("[data-status]").forEach((b) => (b.onclick = async () => {
+      await api("PATCH", `/api/plan/${open.id}`, { status: b.dataset.status || null });
+      renderPlan();
+    }));
+    $("[data-edit]", view).onclick = () => workoutForm(open);
+    $("[data-delete]", view).onclick = async () => {
+      if (!confirm(t("plan.delete_confirm"))) return;
+      await api("DELETE", `/api/plan/${open.id}`);
+      planOpen = null;
+      renderPlan();
+    };
+  } else {
+    // the current week at the top of the screen, past weeks above it a scroll away
+    const current = $(".plan-week.current", view);
+    if (current && p.weeks[0] && !p.weeks[0].current) current.scrollIntoView({ block: "start" });
+  }
+}
+
+function workoutForm(w = null) {
+  const today = new Date();
+  const unit = units === "imperial" ? "mi" : "km";
+  const dlg = document.createElement("dialog");
+  dlg.className = "manual-dialog";
+  dlg.innerHTML = `<form method="dialog" novalidate>
+    <h2>${esc(t(w ? "plan.edit_title" : "plan.new"))}</h2>
+    <div class="row2">
+      <div><label for="wDate">${esc(t("plan.date"))}</label><input id="wDate" type="date" required value="${w ? w.date : `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`}"></div>
+      <div><label for="wTime">${esc(t("plan.time"))}</label><input id="wTime" type="time" value="${w?.time || ""}"></div>
+    </div>
+    <label for="wKind">${esc(t("plan.kind"))}</label>
+    <select id="wKind">${PLAN_KINDS.map((k) => `<option value="${k}">${KIND_ICON[k]} ${esc(t(`plan.kind.${k}`))}</option>`).join("")}</select>
+    <label for="wTitle">${esc(t("plan.name"))}</label><input id="wTitle" maxlength="120" autocomplete="off" value="${esc(w?.title || "")}">
+    <div class="row2">
+      <div><label for="wDist">${esc(t("plan.distance", { unit }))}</label><input id="wDist" inputmode="decimal" autocomplete="off" value="${w?.distance ? inUnits(w.distance, 2).toLocaleString(lang, { maximumFractionDigits: 2, useGrouping: false }) : ""}"></div>
+      <div><label for="wDur">${esc(t("plan.duration"))}</label><input id="wDur" inputmode="numeric" autocomplete="off" placeholder="${esc(t("manual.duration_hint"))}" value="${w?.duration ? duration(w.duration) : ""}"></div>
+    </div>
+    <label for="wNotes">${esc(t("plan.notes"))}</label><textarea id="wNotes" rows="3" maxlength="2000">${esc(w?.notes || "")}</textarea>
+    <div class="msg bad" id="wMsg" role="alert"></div>
+    <div class="dialog-buttons"><button type="button" id="wCancel">${esc(t("manual.cancel"))}</button><button class="primary" id="wSave">${esc(t("manual.save"))}</button></div>
+  </form>`;
+  document.body.append(dlg);
+  const kind = $("#wKind", dlg), title = $("#wTitle", dlg), dur = $("#wDur", dlg);
+  kind.value = w ? w.kind : "easy";
+  const refresh = () => { title.placeholder = t(`plan.kind.${kind.value}`); };
+  kind.onchange = refresh;
+  refresh();
+  ["#wDate", "#wTime"].forEach((sel) => ($(sel, dlg).onclick = (e) => { try { e.target.showPicker(); } catch { /* not supported */ } }));
+  dur.oninput = () => { const v = dur.value.replace(/[;,]/g, ":"); if (v !== dur.value) dur.value = v; };
+  dlg.addEventListener("close", () => dlg.remove());
+  $("#wCancel", dlg).onclick = () => dlg.close();
+  dlg.showModal();
+  $("form", dlg).onsubmit = async (e) => {
+    e.preventDefault();
+    const msg = $("#wMsg", dlg);
+    const dist = parseNumber($("#wDist", dlg).value), seconds = dur.value.trim() ? parseDuration(dur.value) : null;
+    if (!$("#wDate", dlg).value) { msg.textContent = t("plan.error.date"); return; }
+    if (dist !== null && !(dist > 0)) { msg.textContent = t("manual.error.distance"); return; }
+    if (dur.value.trim() && !seconds) { msg.textContent = t("manual.error.duration"); return; }
+    const body = {
+      date: $("#wDate", dlg).value, time: $("#wTime", dlg).value || null, kind: kind.value,
+      title: title.value.trim() || title.placeholder, distance: dist ? dist * 1000 * (units === "imperial" ? KM_PER_MI : 1) : null,
+      duration: seconds, notes: $("#wNotes", dlg).value,
+    };
+    $("#wSave", dlg).disabled = true;
+    try {
+      if (w) await api("PUT", `/api/plan/${w.id}`, body); else await api("POST", "/api/plan", { workouts: [body] });
+      dlg.close();
+      if (location.hash === "#plan") renderPlan(); else location.hash = "#plan";
+    } catch {
+      $("#wSave", dlg).disabled = false;
+      msg.textContent = t("plan.error.generic");
+    }
+  };
+}
+
+// a plan as JSON: a list of workouts (or {"workouts": [...]}), with "km" and "minutes" accepted for convenience
+function readPlanJson(text) {
+  const data = JSON.parse(text);
+  const list = Array.isArray(data) ? data : data?.workouts;
+  if (!Array.isArray(list) || !list.length) throw new Error("[]");
+  return list.map((w, i) => {
+    if (!w || typeof w !== "object" || !/^\d{4}-\d{2}-\d{2}$/.test(w.date || "")) throw new Error(`#${i + 1}: date`);
+    const kind = w.kind || "easy";
+    if (!PLAN_KINDS.includes(kind)) throw new Error(`#${i + 1}: kind "${kind}"`);
+    return {
+      date: w.date, time: w.time || null, kind, title: String(w.title || t(`plan.kind.${kind}`)).slice(0, 120),
+      distance: w.distance ?? (w.km ? w.km * 1000 : null), duration: w.duration ?? (w.minutes ? Math.round(w.minutes * 60) : null),
+      notes: String(w.notes || "").slice(0, 2000),
+    };
+  });
+}
+
+function importPlanForm() {
+  const dlg = document.createElement("dialog");
+  dlg.className = "manual-dialog";
+  dlg.innerHTML = `<form method="dialog" novalidate>
+    <h2>${esc(t("plan.import_title"))}</h2>
+    <p class="muted" style="font-size:14px;margin-top:0">${esc(t("plan.import_hint"))}</p>
+    <pre class="plan-example">[{"date": "2026-10-20", "time": "21:00", "kind": "easy",
+  "title": "…", "km": 6, "notes": "…"},
+ {"date": "2026-10-19", "kind": "strength", "minutes": 20}]</pre>
+    <label for="iFile" class="button">${esc(t("plan.import_file"))}</label><input id="iFile" type="file" accept=".json,application/json" hidden>
+    <label for="iText">JSON</label><textarea id="iText" rows="8" spellcheck="false"></textarea>
+    <label class="goal-dash" style="margin-top:10px"><input type="checkbox" id="iReplace" checked> ${esc(t("plan.import_replace"))}</label>
+    <div class="msg bad" id="iMsg" role="alert"></div>
+    <div class="dialog-buttons"><button type="button" id="iCancel">${esc(t("manual.cancel"))}</button><button class="primary" id="iSave">${esc(t("plan.import_button"))}</button></div>
+  </form>`;
+  document.body.append(dlg);
+  $("#iFile", dlg).onchange = async (e) => { const f = e.target.files[0]; if (f) $("#iText", dlg).value = await f.text(); };
+  dlg.addEventListener("close", () => dlg.remove());
+  $("#iCancel", dlg).onclick = () => dlg.close();
+  dlg.showModal();
+  $("form", dlg).onsubmit = async (e) => {
+    e.preventDefault();
+    let workouts;
+    try { workouts = readPlanJson($("#iText", dlg).value); } catch (err) { $("#iMsg", dlg).textContent = t("plan.import_error", { detail: err.message }); return; }
+    try {
+      await api("POST", "/api/plan", { workouts, replace: $("#iReplace", dlg).checked });
+      dlg.close();
+      renderPlan();
+    } catch (err) {
+      $("#iMsg", dlg).textContent = t("plan.import_error", { detail: JSON.stringify(err.body?.detail ?? err.message).slice(0, 200) });
+    }
+  };
+}
+
+// dashboard: this week of the plan, today's workouts and the next one
+function planTile(p) {
+  if (!p) return "";
+  const wk = p.week;
+  const line = (w) => `<div class="plan-tile-row state-${w.state}"><span>${KIND_ICON[w.kind]} ${esc(w.title || t(`plan.kind.${w.kind}`))}${w.time ? ` <span class="muted">${esc(w.time)}</span>` : ""}</span>
+    <span class="num">${STATE_MARK[w.state] && w.state !== "today" ? `${STATE_MARK[w.state]} ` : ""}${esc(w.state === "done" && w.activities?.length ? distance(doneDistance(w), 1) : planWhat(w))}</span></div>`;
+  const next = p.next ? `${planDay(p.next.date)}${p.next.time ? ` ${p.next.time}` : ""} · ${KIND_ICON[p.next.kind]} ${p.next.title || t(`plan.kind.${p.next.kind}`)}${planWhat(p.next) ? ` · ${planWhat(p.next)}` : ""}` : "";
+  return `<a class="card plan-tile" href="#plan">
+    <div class="goal-tile-head"><span>🗓️ ${esc(t("plan.dash"))}</span>${wk.planned_distance ? `<b class="num">${distance(wk.done_distance, 0)} / ${distance(wk.planned_distance, 0)}</b>` : ""}</div>
+    ${wk.planned_distance ? `<div class="goal-bar small"><div style="width:${Math.min(100, (wk.done_distance / wk.planned_distance) * 100)}%"></div></div>` : ""}
+    <div class="lbl">${esc(t("plan.dash_today"))}</div>
+    ${p.today.length ? p.today.map(line).join("") : `<div class="sub">${esc(t("plan.dash_free"))}</div>`}
+    ${next ? `<div class="sub">${esc(t("plan.dash_next", { what: next }))}</div>` : ""}
+  </a>`;
 }
 
 // ---------- period summary: opened from the dashboard tiles ----------

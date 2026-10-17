@@ -361,6 +361,79 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
         db.delete_goal(goal_id)
         return {"ok": True}
 
+    # --- training plan ------------------------------------------------------------------------
+
+    class WorkoutIn(BaseModel):
+        date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+        time: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+        kind: str = "easy"
+        title: str = Field(default="", max_length=120)
+        distance: float | None = Field(default=None, gt=0, lt=1_000_000)  # metres
+        duration: int | None = Field(default=None, gt=0, le=7 * 86400)  # seconds
+        notes: str = Field(default="", max_length=2000)
+
+    class PlanIn(BaseModel):
+        workouts: list[WorkoutIn] = Field(max_length=1000)
+        replace: bool = False  # first delete the plan between the first and the last new workout
+
+    class WorkoutStatus(BaseModel):
+        status: str | None  # done, skipped, or None to go by the activities again
+
+    def workout_row(w: WorkoutIn) -> dict[str, Any]:
+        if w.kind not in stats.PLAN_KINDS:
+            raise HTTPException(422, {"code": "kind"})
+        try:
+            date.fromisoformat(w.date)
+        except ValueError as exc:
+            raise HTTPException(422, {"code": "date"}) from exc
+        return w.model_dump() | {"title": w.title.strip(), "notes": w.notes.strip()}
+
+    def day_param(value: str | None) -> date | None:
+        try:
+            return date.fromisoformat(value) if value else None
+        except ValueError as exc:
+            raise HTTPException(400, "dates must be YYYY-MM-DD") from exc
+
+    @app.get("/api/plan")
+    def get_plan(start: str | None = None, end: str | None = None) -> dict[str, Any]:
+        """The training plan week by week, with what was done. Default range: last week, four weeks ahead
+        and the whole plan around them."""
+        first, last = day_param(start), day_param(end)
+        if first and last and (last < first or (last - first).days > 800):
+            raise HTTPException(400, "invalid range")
+        return stats.plan(db, first, last)
+
+    @app.post("/api/plan")
+    def add_plan(body: PlanIn) -> dict[str, Any]:
+        """Adds workouts, one or a whole plan; with ``replace`` the days they cover are planned anew."""
+        rows = [workout_row(w) for w in body.workouts]
+        return {"ids": db.add_workouts(rows, body.replace)}
+
+    @app.delete("/api/plan")
+    def delete_plan(start: str | None = None, end: str | None = None) -> dict[str, int]:
+        """Deletes the plan between two days, by default all of it."""
+        first, last = day_param(start), day_param(end)
+        return {"deleted": db.delete_workouts(first and first.isoformat(), last and last.isoformat())}
+
+    @app.put("/api/plan/{workout_id}")
+    def edit_workout(workout_id: int, body: WorkoutIn) -> dict[str, bool]:
+        if not db.update_workout(workout_id, workout_row(body)):
+            raise HTTPException(404, "no such workout")
+        return {"ok": True}
+
+    @app.patch("/api/plan/{workout_id}")
+    def set_workout_status(workout_id: int, body: WorkoutStatus) -> dict[str, bool]:
+        if body.status not in (None, "done", "skipped"):
+            raise HTTPException(422, {"code": "status"})
+        if not db.set_workout_status(workout_id, body.status):
+            raise HTTPException(404, "no such workout")
+        return {"ok": True}
+
+    @app.delete("/api/plan/{workout_id}")
+    def delete_workout(workout_id: int) -> dict[str, bool]:
+        db.delete_workout(workout_id)
+        return {"ok": True}
+
     @app.get("/api/form")
     def get_form() -> dict[str, Any]:
         return stats.form(db)
@@ -487,4 +560,5 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
 def _enter_demo(db: Database) -> None:
     db.clear_activities()
     db.upsert_activities(demo.generate())
+    db.add_workouts(demo.plan())
     db.set("mode", "demo")

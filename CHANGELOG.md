@@ -6,6 +6,21 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Training plan (new "Plan" tab): workouts planned on days – easy run, long run, hard workout, race,
+  strength, cross-training or rest – with an optional time, distance or duration and notes. Weeks show
+  the planned workouts next to what was done: an activity of the matching sport on that day marks a
+  workout done, past ones without it are missed, and any workout can be marked done or skipped by hand
+  (for strength at home with nothing recorded). Each week compares planned and run distance; runs on
+  days without a planned run are listed as not in the plan. Workouts are added one by one or a whole plan
+  is imported as JSON, optionally replacing the plan on the days it covers.
+- Dashboard tile with this week of the plan: planned and run distance, today's workouts and the next one.
+- The demo has a training plan from two weeks ago to four weeks ahead.
+- API: `GET/POST/DELETE /api/plan`, `PUT/PATCH/DELETE /api/plan/{id}`; the dashboard response has `plan`.
+
+### Changed
+- Database schema version 5 (new table `plan_workouts`); the upgrade is automatic.
+
 ## [0.10.0] - 2026-10-13
 
 ### Added

@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 ACTIVITY_COLUMNS = (
     "id",
@@ -100,6 +100,24 @@ class Database:
                         beat_year   INTEGER,
                         dashboard   INTEGER NOT NULL DEFAULT 1  -- shown as a tile on the dashboard
                     );
+                    """
+                )
+            if version < 5:
+                # training plan: workouts planned on days, compared with the activities of those days
+                conn.executescript(
+                    """
+                    CREATE TABLE IF NOT EXISTS plan_workouts (
+                        id        INTEGER PRIMARY KEY AUTOINCREMENT,
+                        date      TEXT NOT NULL,   -- YYYY-MM-DD, local
+                        time      TEXT,            -- HH:MM, local; NULL when any time of day will do
+                        kind      TEXT NOT NULL,   -- easy, long, quality, race, strength, cross or rest
+                        title     TEXT NOT NULL,
+                        distance  REAL,            -- metres
+                        duration  INTEGER,         -- seconds
+                        notes     TEXT NOT NULL DEFAULT '',
+                        status    TEXT             -- NULL: from the activities, or 'done'/'skipped' by hand
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_plan_date ON plan_workouts(date);
                     """
                 )
             conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
@@ -273,11 +291,77 @@ class Database:
         with self.connect() as conn:
             conn.execute("DELETE FROM goals WHERE id = ?", (goal_id,))
 
+    # --- training plan ------------------------------------------------------------------------
+
+    WORKOUT_COLUMNS = ("date", "time", "kind", "title", "distance", "duration", "notes")
+
+    def workouts(self, first: str | None = None, last: str | None = None) -> list[dict[str, Any]]:
+        """Planned workouts between two days (YYYY-MM-DD, both included), in day and time order."""
+        with self.connect() as conn:
+            return [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT * FROM plan_workouts WHERE date >= ? AND date <= ? "
+                    "ORDER BY date, time IS NULL, time, id",
+                    (first or "0000-00-00", last or "9999-99-99"),
+                )
+            ]
+
+    def workout(self, workout_id: int) -> dict[str, Any] | None:
+        with self.connect() as conn:
+            row = conn.execute("SELECT * FROM plan_workouts WHERE id = ?", (workout_id,)).fetchone()
+        return dict(row) if row else None
+
+    def add_workouts(self, workouts: Iterable[dict[str, Any]], replace: bool = False) -> list[int]:
+        """Adds workouts; with ``replace``, first deletes the plan between their first and last day."""
+        rows = [tuple(({"notes": ""} | w).get(c) for c in self.WORKOUT_COLUMNS) for w in workouts]
+        with self.connect() as conn:
+            if replace and rows:
+                days = [r[0] for r in rows]
+                conn.execute(
+                    "DELETE FROM plan_workouts WHERE date >= ? AND date <= ?", (min(days), max(days))
+                )
+            return [
+                conn.execute(
+                    f"INSERT INTO plan_workouts ({', '.join(self.WORKOUT_COLUMNS)}) "
+                    f"VALUES ({', '.join('?' * len(self.WORKOUT_COLUMNS))})",
+                    row,
+                ).lastrowid
+                for row in rows
+            ]
+
+    def update_workout(self, workout_id: int, workout: dict[str, Any]) -> bool:
+        with self.connect() as conn:
+            columns = ", ".join(f"{c} = ?" for c in self.WORKOUT_COLUMNS)
+            cur = conn.execute(
+                f"UPDATE plan_workouts SET {columns} WHERE id = ?",
+                (*(({"notes": ""} | workout).get(c) for c in self.WORKOUT_COLUMNS), workout_id),
+            )
+            return bool(cur.rowcount)
+
+    def set_workout_status(self, workout_id: int, status: str | None) -> bool:
+        with self.connect() as conn:
+            cur = conn.execute("UPDATE plan_workouts SET status = ? WHERE id = ?", (status, workout_id))
+            return bool(cur.rowcount)
+
+    def delete_workouts(self, first: str | None = None, last: str | None = None) -> int:
+        with self.connect() as conn:
+            cur = conn.execute(
+                "DELETE FROM plan_workouts WHERE date >= ? AND date <= ?",
+                (first or "0000-00-00", last or "9999-99-99"),
+            )
+            return cur.rowcount
+
+    def delete_workout(self, workout_id: int) -> None:
+        with self.connect() as conn:
+            conn.execute("DELETE FROM plan_workouts WHERE id = ?", (workout_id,))
+
     def clear_activities(self) -> None:
         with self.connect() as conn:
             conn.execute("DELETE FROM activities")
             conn.execute("DELETE FROM races")
             conn.execute("DELETE FROM goals")
+            conn.execute("DELETE FROM plan_workouts")
 
     def activity_count(self) -> int:
         with self.connect() as conn:

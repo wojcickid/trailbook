@@ -63,7 +63,7 @@ button.primary, .button.primary { background: var(--accent); border-color: var(-
 button.danger { color: var(--bad); border-color: var(--bad); background: transparent; }
 button:disabled { opacity: .5; cursor: default; }
 .button.strava { background: var(--strava); border-color: var(--strava); color: #fff; }
-input, select { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; width: 100%; }
+input, select, textarea { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; width: 100%; }
 label { display: block; font-size: 14px; color: var(--muted); margin: 12px 0 4px; }
 
 /* period summary */
@@ -388,3 +388,48 @@ button.link.danger-link { color: var(--bad); font-size: 14px; }
 /* on narrow phones the number of runs gives way to the comparison */
 @media (max-width: 479px) { .recovery .runs { display: none; } }
 .recovery td small { display: block; margin-left: 0; }
+
+/* training plan: weeks of planned workouts with what was done, the dashboard tile */
+.acts-head:has(.plan-actions) { flex-wrap: wrap; row-gap: 0; }
+.plan-actions { display: flex; gap: 8px; margin-bottom: 12px; }
+.plan-actions button { padding: 8px 14px; }
+textarea { resize: vertical; }
+.plan-sum { font-size: 15px; }
+.plan-sum .goal-bar { margin: 4px 0 8px; }
+.plan-sum-row { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; }
+.plan-week summary { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; cursor: pointer; font-weight: 600; list-style: none; }
+.plan-week summary::-webkit-details-marker { display: none; }
+.plan-week summary::before { content: "›"; display: inline-block; width: 10px; color: var(--muted); transition: transform .15s; margin-right: -4px; }
+.plan-week[open] summary::before { transform: rotate(90deg); }
+.plan-week-name { flex: 1; min-width: 0; }
+.plan-week-name b { color: var(--accent); white-space: nowrap; }
+.plan-week.current { border-color: var(--accent); }
+.plan-week.past summary { color: var(--muted); }
+.plan-week > .goal-bar { margin-top: 8px; }
+.plan-week-km { white-space: nowrap; }
+.plan-list { margin-top: 6px; }
+.pw .pw-day { width: 48px; flex: none; font-weight: 600; font-size: 14px; text-transform: capitalize; }
+.pw .pw-day small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; text-transform: none; }
+.pw .pw-res { white-space: nowrap; font-weight: 600; font-size: 14px; }
+.pw .pw-res i { font-style: normal; }
+.pw.state-done .pw-res { color: var(--accent); }
+.pw.state-missed .pw-res { color: var(--bad); }
+.pw.state-skipped .pw-res, .pw.state-skipped .name { color: var(--muted); }
+.pw.state-today { background: var(--accent-soft); border-radius: 10px; }
+.pw.state-today .pw-res { color: var(--accent); }
+.pw.kind-rest .name, .pw.kind-rest .meta { color: var(--muted); }
+.pw.extra .name { font-weight: 400; font-style: italic; }
+.pw.open { border-bottom: 0; }
+.list li.pw-detail { display: block; cursor: default; border-top: 0; padding: 0 2px 12px 60px; }
+.pw-notes { white-space: pre-line; font-size: 14px; margin: 0 0 8px; }
+.pw-detail .list li { padding: 8px 2px; }
+.pw-buttons { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+.pw-buttons button:not(.link) { padding: 6px 12px; font-size: 14px; }
+.plan-example { font-size: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; overflow-x: auto; margin: 0 0 10px; }
+.plan-tile { display: block; color: var(--text); text-decoration: none; font-size: 14px; }
+.plan-tile:hover { border-color: var(--accent); }
+.plan-tile .lbl { font-size: 12px; color: var(--muted); margin-top: 8px; }
+.plan-tile .sub { font-size: 13px; color: var(--muted); margin-top: 6px; }
+.plan-tile-row { display: flex; justify-content: space-between; gap: 10px; padding: 2px 0; }
+.plan-tile-row.state-done .num { color: var(--accent); }
+@media (max-width: 899px) { .list li.pw-detail { padding-left: 2px; } }

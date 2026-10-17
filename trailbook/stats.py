@@ -192,6 +192,7 @@ def dashboard(db: Database, group: str | None = None, today: date | None = None)
         "weekly": _weekly(db, group, today, 12),
         "streak_weeks": _streak(db, group, today),
         "load": load(db, group, today),
+        "plan": plan_today(db, today),
         "recent": recent,
     }
 
@@ -954,4 +955,150 @@ def goals(db: Database, today: date | None = None) -> dict[str, Any]:
     return {
         "goals": [goal_progress(db, g, today) for g in db.goals()],
         "year_totals": year_totals(db),
+    }
+
+
+# --- training plan ----------------------------------------------------------------------------
+
+PLAN_KINDS = ("easy", "long", "quality", "race", "strength", "cross", "rest")
+RUN_KINDS = ("easy", "long", "quality", "race")
+# which activities count as doing a planned workout
+KIND_GROUPS: dict[str, tuple[str, ...]] = {
+    **{k: ("run",) for k in RUN_KINDS},
+    "strength": ("other",),
+    "cross": ("walk", "ride", "swim", "other"),
+    "rest": (),
+}
+PLAN_WEEKS_AROUND = (1, 4)  # without a range: last week and four weeks ahead, or the whole plan around them
+
+
+def _workout_state(w: dict[str, Any], today: date) -> str:
+    if w["status"]:
+        return w["status"]  # done or skipped, set by hand
+    if w["kind"] == "rest":
+        return "rest"
+    if w["activities"]:
+        return "done"
+    day = date.fromisoformat(w["date"])
+    return "missed" if day < today else "today" if day == today else "planned"
+
+
+def _match(workouts: list[dict[str, Any]], acts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Gives each workout of a day the activities of its sport groups, one each in time order (the last
+    workout of a kind takes what is left). Returns the activities no workout took."""
+    left = list(acts)
+    for i, w in enumerate(workouts):
+        groups = KIND_GROUPS[w["kind"]]
+        mine = [a for a in left if a["group"] in groups]
+        later = any(set(KIND_GROUPS[o["kind"]]) & set(groups) for o in workouts[i + 1 :])
+        w["activities"] = mine[:1] if later else mine
+        left = [a for a in left if a not in w["activities"]]
+    return left
+
+
+def plan(
+    db: Database, first: date | None = None, last: date | None = None, today: date | None = None
+) -> dict[str, Any]:
+    """Planned workouts week by week (Monday to Sunday), each with the activities that did it and a state:
+    done, skipped, missed, today, planned or rest. Weeks also count running that was not planned."""
+    today = today or date.today()
+    all_days = [w["date"] for w in db.workouts()]
+    plan_range = {"first": min(all_days), "last": max(all_days)} if all_days else None
+    monday = today - timedelta(days=today.weekday())
+    if first is None:
+        first = monday - timedelta(weeks=PLAN_WEEKS_AROUND[0])
+        if plan_range:
+            first = min(first, date.fromisoformat(plan_range["first"]))
+    if last is None:
+        last = monday + timedelta(weeks=PLAN_WEEKS_AROUND[1], days=-1)
+        if plan_range:
+            last = max(last, date.fromisoformat(plan_range["last"]))
+    first -= timedelta(days=first.weekday())
+    last += timedelta(days=6 - last.weekday())
+    workouts = db.workouts(first.isoformat(), last.isoformat())
+    with db.connect() as conn:
+        acts = [
+            _with_group(dict(r))
+            for r in conn.execute(
+                "SELECT id, name, sport_type, start_date_local, distance, moving_time, elevation_gain, "
+                "source FROM activities WHERE start_date_local >= ? AND start_date_local < ? "
+                "ORDER BY start_date_local",
+                (first.isoformat(), (last + timedelta(days=1)).isoformat()),
+            )
+        ]
+    by_day: dict[str, list[dict[str, Any]]] = {}
+    for a in acts:
+        by_day.setdefault(a["start_date_local"][:10], []).append(a)
+    planned_by_day: dict[str, list[dict[str, Any]]] = {}
+    for w in workouts:
+        planned_by_day.setdefault(w["date"], []).append(w)
+    extra_by_day = {day: _match(ws, by_day.get(day, [])) for day, ws in planned_by_day.items()}
+
+    weeks = []
+    start = first
+    while start <= last:
+        end = start + timedelta(days=6)
+        days = [(start + timedelta(days=i)).isoformat() for i in range(7)]
+        items = [w for d in days for w in planned_by_day.get(d, [])]
+        for w in items:
+            w["state"] = _workout_state(w, today)
+        runs = [a for d in days for a in by_day.get(d, []) if a["group"] == "run"]
+        extra = [
+            a
+            for d in days
+            for a in (extra_by_day[d] if d in extra_by_day else by_day.get(d, []))
+            if a["group"] == "run"
+        ]
+        past = [w for w in items if w["kind"] != "rest" and w["date"] < today.isoformat()]
+        weeks.append(
+            {
+                "start": start.isoformat(),
+                "end": end.isoformat(),
+                "current": start <= today <= end,
+                "workouts": items,
+                "extra": extra,  # runs on days without a planned run
+                "planned_distance": sum(w["distance"] or 0 for w in items if w["kind"] in RUN_KINDS),
+                "done_distance": sum(a["distance"] for a in runs),
+                "planned_count": sum(1 for w in items if w["kind"] != "rest"),
+                "done_count": sum(1 for w in items if w["state"] == "done"),
+                "past_count": len(past),
+                "past_done": sum(1 for w in past if w["state"] == "done"),
+            }
+        )
+        start += timedelta(weeks=1)
+    to_date = [
+        w for wk in weeks for w in wk["workouts"] if w["date"] <= today.isoformat() and w["kind"] in RUN_KINDS
+    ]
+    return {
+        "today": today.isoformat(),
+        "start": first.isoformat(),
+        "end": last.isoformat(),
+        "range": plan_range,
+        "weeks": weeks,
+        "totals": {
+            "planned_distance": sum(wk["planned_distance"] for wk in weeks),
+            "planned_to_date": sum(w["distance"] or 0 for w in to_date),
+            "done_distance": sum(wk["done_distance"] for wk in weeks if wk["start"] <= today.isoformat()),
+            "past_count": sum(wk["past_count"] for wk in weeks),
+            "past_done": sum(wk["past_done"] for wk in weeks),
+        },
+    }
+
+
+def plan_today(db: Database, today: date | None = None) -> dict[str, Any] | None:
+    """For the dashboard: this week of the plan, today's workouts and the next one. None without a plan
+    for this week."""
+    today = today or date.today()
+    monday = today - timedelta(days=today.weekday())
+    week = plan(db, monday, monday + timedelta(days=6), today)["weeks"][0]
+    if not week["workouts"]:
+        return None
+    upcoming = [w for w in week["workouts"] if w["date"] > today.isoformat() and w["kind"] != "rest"]
+    if not upcoming:
+        later = db.workouts((today + timedelta(days=1)).isoformat())
+        upcoming = [w for w in later if w["kind"] != "rest"]
+    return {
+        "week": {k: v for k, v in week.items() if k != "workouts"} | {"workouts": len(week["workouts"])},
+        "today": [w for w in week["workouts"] if w["date"] == today.isoformat()],
+        "next": upcoming[0] if upcoming else None,
     }

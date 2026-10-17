@@ -31,6 +31,11 @@ Bez kont, bez chmury, bez śledzenia.
   najaktywniejszy miesiąc i dzień tygodnia, pora dnia, najdłuższe i najwyższe aktywności, najlepsze wyniki
   na dystansach (z oznaczeniem rekordów życiowych) i kalendarz roku.
 - **Aktywności**: lista na telefonie; na szerokim ekranie tabela z sortowaniem i panelem szczegółów.
+- **Plan treningowy**: treningi zaplanowane na dni – spokojny, długi, akcent, start, siła, inny sport albo
+  wolne, z godziną, dystansem lub czasem i opisem – tydzień po tygodniu na tle tego, co zrobione: bieg
+  w dniu zaplanowanego biegu zalicza trening, niezrobione są widoczne, a siłę w domu można odhaczyć ręcznie.
+  Każdy tydzień porównuje kilometry z planu i przebiegnięte, pulpit pokazuje dzisiejszy i następny trening.
+  Treningi dodajesz pojedynczo albo wczytujesz cały plan z JSON (to samo robi `POST /api/plan`).
 - **Mapa cieplna**: wszystkie trasy na jednej mapie, z filtrem sportu i roku – najczęściej używane ścieżki
   świecą najmocniej. Kliknięcie trasy pokazuje szczegóły; każda aktywność ma też małą mapkę swojej trasy.
 - **Wyniki**:
