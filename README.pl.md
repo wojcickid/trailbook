@@ -109,6 +109,15 @@ Każda instancja Trailbook używa **własnej** aplikacji API w Stravie. Założe
 Pierwsze pobieranie idzie w tle. Nowe aktywności pobierają się co godzinę (do zmiany). Nowe aplikacje
 API w Stravie może używać tylko ich właściciel – dokładnie tyle, ile Trailbook potrzebuje.
 
+## API
+
+Wszystko, co pokazuje strona, pochodzi z API w JSON, opisanego pod **`/api/docs`** (Swagger UI serwowany
+przez samą aplikację; surowy schemat pod `/openapi.json`). Przydaje się do własnych skryptów – np. żeby
+pokazać kilometry z tego tygodnia na domowym pulpicie albo wczytać plan treningowy przez `POST /api/plan`.
+
+Nie ma logowania: trzymaj Trailbook w sieci domowej albo za VPN, bo każdy, kto do niego dotrze, może
+wszystko odczytać i zmienić. `POST /api/reset` usuwa wszystkie dane.
+
 ## Konfiguracja
 
 Wszystkie ustawienia to opcjonalne zmienne środowiskowe (zob. `.env.example`):
@@ -161,4 +170,5 @@ Szczegóły w [CONTRIBUTING.md](CONTRIBUTING.md).
 
 [MIT](LICENSE). Dołączony kod i dane innych autorów: [Leaflet](https://leafletjs.com) 1.9.4 (BSD-2-Clause,
 `trailbook/static/vendor/leaflet/LICENSE`) oraz granice państw z [Natural Earth](https://www.naturalearthdata.com)
-(domena publiczna, `trailbook/static/vendor/naturalearth/`).
+(domena publiczna, `trailbook/static/vendor/naturalearth/`), [Swagger UI](https://github.com/swagger-api/swagger-ui)
+5.17.14 dla `/api/docs` (Apache-2.0, `trailbook/static/vendor/swagger-ui/LICENSE`).

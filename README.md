@@ -111,6 +111,15 @@ Every Trailbook instance uses its **own** Strava API application. Creating it ta
 The first download runs in the background. New activities are fetched every hour (configurable).
 New Strava API applications can only be used by their owner, which is exactly what Trailbook needs.
 
+## API
+
+Everything the web app shows comes from a JSON API, documented at **`/api/docs`** (Swagger UI, served from
+the app itself; `/openapi.json` has the raw schema). Use it for your own scripts – for example to put this
+week's kilometres on a home dashboard or to load a training plan with `POST /api/plan`.
+
+There is no login: keep Trailbook in your home network or behind a VPN, as anyone who reaches it can read
+and change everything. `POST /api/reset` deletes all data.
+
 ## Configuration
 
 All settings are optional environment variables (see `.env.example`):
@@ -163,4 +172,5 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
 
 [MIT](LICENSE). Bundled third-party code and data: [Leaflet](https://leafletjs.com) 1.9.4 (BSD-2-Clause,
 `trailbook/static/vendor/leaflet/LICENSE`) and country borders from [Natural Earth](https://www.naturalearthdata.com)
-(public domain, `trailbook/static/vendor/naturalearth/`).
+(public domain, `trailbook/static/vendor/naturalearth/`), [Swagger UI](https://github.com/swagger-api/swagger-ui)
+5.17.14 for `/api/docs` (Apache-2.0, `trailbook/static/vendor/swagger-ui/LICENSE`).

@@ -15,7 +15,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -31,6 +33,27 @@ LANGUAGES = ("en", "pl")
 UNITS = ("metric", "imperial")
 STATE_TTL = 600  # seconds an OAuth "state" stays valid
 MAX_UPLOAD = 4 * 1024**3  # the Strava export with all activity files can be large
+
+API_TAGS = {
+    "settings": "status",
+    "setup": "setup",
+    "auth": "setup",
+    "import": "setup",
+    "sync": "setup",
+    "reset": "setup",
+    "dashboard": "statistics",
+    "period": "statistics",
+    "calendar": "statistics",
+    "year": "statistics",
+    "form": "statistics",
+    "records": "statistics",
+    "heatmap": "statistics",
+    "activities": "activities",
+    "activity": "activities",
+    "races": "races",
+    "goals": "goals",
+    "plan": "plan",
+}
 
 log = logging.getLogger("trailbook")
 
@@ -52,7 +75,17 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
         syncer.stop()
         importer.stop()
 
-    app = FastAPI(title="Trailbook", version=__version__, lifespan=lifespan, docs_url=None, redoc_url=None)
+    app = FastAPI(
+        title="Trailbook",
+        version=__version__,
+        description=(
+            "The API behind the Trailbook web app. There is no login: keep the instance in your home "
+            "network or behind a VPN. `POST /api/reset` deletes all data."
+        ),
+        lifespan=lifespan,
+        docs_url=None,  # served from vendor/ at /api/docs instead of a CDN
+        redoc_url=None,
+    )
     app.add_middleware(GZipMiddleware, minimum_size=2000)  # the heatmap sends thousands of routes
     app.state.db, app.state.syncer, app.state.config, app.state.importer = db, syncer, config, importer
 
@@ -64,10 +97,12 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
 
     @app.get("/healthz")
     def healthz() -> dict[str, str]:
+        """Liveness check for Docker and reverse proxies."""
         return {"status": "ok"}
 
     @app.get("/api/status")
     def status(request: Request) -> dict[str, Any]:
+        """Mode (setup, demo, archive or strava), settings, data sources, sync and route import progress."""
         app_cfg = db.get("strava_app")
         uri = redirect_uri(request)
         return {
@@ -100,6 +135,7 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
 
     @app.put("/api/settings")
     def put_settings(body: SettingsIn) -> dict[str, bool]:
+        """Language (en, pl), units (metric, imperial) and the default sport group of the dashboard."""
         if body.language is not None:
             if body.language not in LANGUAGES:
                 raise HTTPException(400, "unsupported language")
@@ -122,11 +158,13 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
 
     @app.post("/api/setup/app")
     def setup_app(body: AppIn) -> dict[str, bool]:
+        """Saves the Client ID and Client Secret of your own Strava API application."""
         db.set("strava_app", {"client_id": body.client_id, "client_secret": body.client_secret.lower()})
         return {"ok": True}
 
     @app.get("/auth/strava/login")
     def login(request: Request) -> RedirectResponse:
+        """Starts the Strava OAuth flow (a redirect to strava.com)."""
         client = syncer.client()
         if client is None:
             return RedirectResponse("/?error=no_app", status_code=303)
@@ -136,6 +174,7 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
 
     @app.get("/auth/strava/callback")
     def callback(state: str = "", code: str = "", scope: str = "", error: str = "") -> RedirectResponse:
+        """Strava OAuth redirect target: checks the state and scope, stores the token, starts the sync."""
         expected = db.get("oauth_state") or {}
         db.delete("oauth_state")
         if error:
@@ -173,6 +212,7 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
 
     @app.post("/api/setup/demo")
     def start_demo() -> dict[str, bool]:
+        """Switches to demo mode with generated activities (not possible while connected to Strava)."""
         if db.get("mode") == "strava":
             raise HTTPException(409, "disconnect Strava first")
         _enter_demo(db)
@@ -227,6 +267,7 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
 
     @app.post("/api/sync")
     def sync_now() -> dict[str, bool]:
+        """Starts a Strava sync now instead of waiting for the next interval."""
         if db.get("mode") != "strava":
             raise HTTPException(409, "not connected to Strava")
         syncer.trigger()
@@ -251,10 +292,14 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
 
     @app.get("/api/dashboard")
     def get_dashboard(group: str | None = None) -> dict[str, Any]:
+        """This week, month, year and all time for a sport group, the weekly chart, training load,
+        this week of the plan and recent activities."""
         return stats.dashboard(db, group)
 
     @app.get("/api/period")
     def get_period(kind: str = "week", group: str | None = None, anchor: str | None = None) -> dict[str, Any]:
+        """A week, month, year or all time (``kind``) around ``anchor``, with buckets, highlights and
+        the comparison."""
         try:
             day = date.fromisoformat(anchor) if anchor else None
         except ValueError as exc:
@@ -292,6 +337,7 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
 
     @app.get("/api/races")
     def get_races() -> dict[str, Any]:
+        """Marked past races (with their activity) and planned ones (with days to go)."""
         return {"races": stats.races(db)}
 
     @app.post("/api/races")
@@ -310,11 +356,13 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
 
     @app.delete("/api/races/{race_id}")
     def delete_race(race_id: int) -> dict[str, bool]:
+        """Unmarks a race; its activity stays."""
         db.delete_race(race_id)
         return {"ok": True}
 
     @app.get("/api/races/{race_id}/prep")
     def get_race_prep(race_id: int, weeks: int = 12) -> dict[str, Any]:
+        """The ``weeks`` before a race week by week and, for a past race, the four weeks after."""
         prep = stats.race_prep(db, race_id, weeks)
         if not prep:
             raise HTTPException(404, "no such race")
@@ -329,6 +377,7 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
 
     @app.get("/api/goals")
     def get_goals() -> dict[str, Any]:
+        """Yearly goals with progress, plan for today and projection; yearly totals to pick a year to beat."""
         return stats.goals(db)
 
     @app.post("/api/goals")
@@ -352,12 +401,14 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
 
     @app.patch("/api/goals/{goal_id}")
     def patch_goal(goal_id: int, body: GoalPatch) -> dict[str, bool]:
+        """Shows or hides a goal on the dashboard."""
         if not db.show_goal_on_dashboard(goal_id, body.dashboard):
             raise HTTPException(404, "no such goal")
         return {"ok": True}
 
     @app.delete("/api/goals/{goal_id}")
     def delete_goal(goal_id: int) -> dict[str, bool]:
+        """Deletes a goal."""
         db.delete_goal(goal_id)
         return {"ok": True}
 
@@ -417,12 +468,14 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
 
     @app.put("/api/plan/{workout_id}")
     def edit_workout(workout_id: int, body: WorkoutIn) -> dict[str, bool]:
+        """Changes a planned workout."""
         if not db.update_workout(workout_id, workout_row(body)):
             raise HTTPException(404, "no such workout")
         return {"ok": True}
 
     @app.patch("/api/plan/{workout_id}")
     def set_workout_status(workout_id: int, body: WorkoutStatus) -> dict[str, bool]:
+        """Marks a workout done or skipped by hand; ``null`` goes by the activities again."""
         if body.status not in (None, "done", "skipped"):
             raise HTTPException(422, {"code": "status"})
         if not db.set_workout_status(workout_id, body.status):
@@ -431,19 +484,23 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
 
     @app.delete("/api/plan/{workout_id}")
     def delete_workout(workout_id: int) -> dict[str, bool]:
+        """Deletes one planned workout."""
         db.delete_workout(workout_id)
         return {"ok": True}
 
     @app.get("/api/form")
     def get_form() -> dict[str, Any]:
+        """Running fitness: pace at 150 bpm per month, now, three months and a year ago."""
         return stats.form(db)
 
     @app.get("/api/heatmap")
     def get_heatmap(group: str = sports.ALL, year: int | None = None) -> dict[str, Any]:
+        """Encoded routes of all activities with a route, for one sport group and optionally one year."""
         return stats.heatmap(db, group, year)
 
     @app.get("/api/activity/{activity_id}")
     def get_activity(activity_id: int) -> dict[str, Any]:
+        """One activity with its route."""
         found = stats.activity(db, activity_id)
         if not found:
             raise HTTPException(404, "no such activity")
@@ -451,6 +508,7 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
 
     @app.get("/api/records")
     def get_records() -> dict[str, Any]:
+        """Running records per distance: best, best of the last 12 months, best per year, top five."""
         return {"distances": stats.records(db)}
 
     @app.get("/api/activities")
@@ -462,6 +520,8 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
         group: str = sports.ALL,
         source: str | None = None,
     ) -> dict[str, Any]:
+        """Activities page by page, sorted by date, distance, time, pace or elevation, for a sport group
+        or source."""
         return stats.activities(db, offset, limit, sort, order, group, source)
 
     # --- activities added by hand, between two archive imports ---------------------------------
@@ -514,6 +574,7 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
 
     @app.post("/api/activities/manual")
     def add_manual(body: ManualIn) -> dict[str, Any]:
+        """Adds an activity by hand (archive mode only), until the next archive import replaces it."""
         require_archive()
         activity_id = db.next_manual_id()
         db.upsert_activities([manual_row(body, activity_id)])
@@ -521,6 +582,7 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
 
     @app.put("/api/activities/manual/{activity_id}")
     def edit_manual(activity_id: int, body: ManualIn) -> dict[str, Any]:
+        """Changes an activity added by hand."""
         require_archive()
         found = stats.activity(db, activity_id)
         if not found or found["source"] != "manual":
@@ -530,9 +592,34 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
 
     @app.delete("/api/activities/manual/{activity_id}")
     def delete_manual(activity_id: int) -> dict[str, bool]:
+        """Deletes an activity added by hand."""
         if not db.delete_manual(activity_id):
             raise HTTPException(404, "no such activity added by hand")
         return {"ok": True}
+
+    # --- API documentation (Swagger UI from vendor/, no CDN) -----------------------------------
+
+    @app.get("/api/docs", include_in_schema=False)
+    def api_docs() -> HTMLResponse:
+        vendor = "/static/vendor/swagger-ui"
+        return get_swagger_ui_html(
+            openapi_url="/openapi.json",
+            title="Trailbook API",
+            swagger_js_url=f"{vendor}/swagger-ui-bundle.js?v={__version__}",
+            swagger_css_url=f"{vendor}/swagger-ui.css?v={__version__}",
+            swagger_favicon_url="/static/icon.svg",
+            swagger_ui_parameters={"validatorUrl": None},  # no calls to validator.swagger.io
+        )
+
+    @app.get("/api", include_in_schema=False)
+    def api_root() -> RedirectResponse:
+        return RedirectResponse("/api/docs")
+
+    # sections of /api/docs, by the first part of the path
+    for route in app.routes:
+        if isinstance(route, APIRoute) and not route.tags:
+            part = route.path.split("/")[2 if route.path.startswith("/api/") else 1]
+            route.tags = [API_TAGS.get(part, "status")]
 
     # --- frontend -----------------------------------------------------------------------------
 

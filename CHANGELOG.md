@@ -17,6 +17,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - Dashboard tile with this week of the plan: planned and run distance, today's workouts and the next one.
 - The demo has a training plan from two weeks ago to four weeks ahead.
 - API: `GET/POST/DELETE /api/plan`, `PUT/PATCH/DELETE /api/plan/{id}`; the dashboard response has `plan`.
+- API documentation at `/api/docs` (Swagger UI bundled with the app, no CDN; `/api` leads there), with
+  endpoints grouped by section and described, and an "API" section in the README.
 
 ### Changed
 - Database schema version 5 (new table `plan_workouts`); the upgrade is automatic.

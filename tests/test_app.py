@@ -1,3 +1,4 @@
+import re
 import time
 from datetime import date
 from urllib.parse import parse_qs, urlparse
@@ -288,3 +289,19 @@ def test_goals_endpoints(client):
     assert len(client.get("/api/goals").json()["goals"]) == 1
     client.post("/api/reset")
     assert client.get("/api/goals").json()["goals"] == []
+
+
+def test_api_docs_are_served_without_a_cdn(client):
+    page = client.get("/api/docs")
+    assert page.status_code == 200
+    urls = [u for u in re.findall(r'(?:src|href|url)\s*[=:]\s*["\']([^"\']+)', page.text) if "//" in u]
+    assert urls == []  # Swagger UI comes from /static/vendor
+    assert client.get("/static/vendor/swagger-ui/swagger-ui-bundle.js").status_code == 200
+    assert client.get("/api", follow_redirects=False).headers["location"] == "/api/docs"
+    tags = {
+        t
+        for p in client.get("/openapi.json").json()["paths"].values()
+        for op in p.values()
+        for t in op["tags"]
+    }
+    assert {"plan", "goals", "races", "statistics", "activities", "setup", "status"} == tags
