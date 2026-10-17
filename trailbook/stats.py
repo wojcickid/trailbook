@@ -1078,7 +1078,14 @@ def plan(
         "totals": {
             "planned_distance": sum(wk["planned_distance"] for wk in weeks),
             "planned_to_date": sum(w["distance"] or 0 for w in to_date),
-            "done_distance": sum(wk["done_distance"] for wk in weeks if wk["start"] <= today.isoformat()),
+            # running since the first day of the plan, so weeks shown before it do not count
+            "done_distance": sum(
+                a["distance"]
+                for a in acts
+                if a["group"] == "run"
+                and plan_range
+                and plan_range["first"] <= a["start_date_local"][:10] <= today.isoformat()
+            ),
             "past_count": sum(wk["past_count"] for wk in weeks),
             "past_done": sum(wk["past_done"] for wk in weeks),
         },

@@ -56,6 +56,9 @@ def test_plan_states_and_week_totals(tmp_path):
     assert [a["id"] for a in week["extra"]] == [502]  # the run on the rest day was not planned
     assert (week["past_count"], week["past_done"]) == (2, 1)  # rest days do not count
     assert p["weeks"][0]["start"] == "2026-10-12"  # last week and four ahead by default
+    db.upsert_activities([run(4, "2026-10-14", 10)])  # last week, before the plan starts
+    totals = stats.plan(db, today=TODAY)["totals"]
+    assert totals["done_distance"] == 11400 and totals["planned_to_date"] == 14000
     assert len(p["weeks"]) == 5 and p["range"] == {"first": "2026-10-19", "last": "2026-10-25"}
 
 

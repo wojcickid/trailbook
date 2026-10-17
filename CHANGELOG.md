@@ -6,6 +6,10 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- Training plan: "run up to today" counted runs of the week shown before the plan starts; it now
+  counts from the first day of the plan.
+
 ## [0.11.0] - 2026-10-17
 
 ### Added
