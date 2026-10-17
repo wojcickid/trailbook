@@ -433,3 +433,9 @@ textarea { resize: vertical; }
 .plan-tile-row { display: flex; justify-content: space-between; gap: 10px; padding: 2px 0; }
 .plan-tile-row.state-done .num { color: var(--accent); }
 @media (max-width: 899px) { .list li.pw-detail { padding-left: 2px; } }
+
+/* Garmin Connect: the source line with its fetch button */
+.garmin-line { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; color: var(--muted); }
+.garmin-line button.link { font-size: 14px; }
+.garmin-line button.link:disabled { opacity: .5; text-decoration: none; }
+.bad-text { color: var(--bad); }

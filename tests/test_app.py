@@ -304,4 +304,4 @@ def test_api_docs_are_served_without_a_cdn(client):
         for op in p.values()
         for t in op["tags"]
     }
-    assert {"plan", "goals", "races", "statistics", "activities", "setup", "status"} == tags
+    assert {"plan", "goals", "races", "statistics", "activities", "setup", "status", "garmin"} == tags

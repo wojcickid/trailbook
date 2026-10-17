@@ -6,6 +6,20 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Garmin Connect as a source (experimental, through the unofficial python-garminconnect library): connect
+  in Settings or on the first-run page with the Garmin e-mail and password and, when asked, the two-step
+  verification code; only the session tokens are kept. New activities are fetched once a day at a chosen
+  hour (05:00 by default, the browser's time zone; or off) and with a "Fetch now" button (at most every
+  5 minutes; also on the dashboard and in the Plan tab), with routes from the original activity files.
+  On top of a Strava archive Garmin adds what started after the archive's last activity, replaces
+  activities added by hand up to the day of its newest activity (moving races marked on them), and skips
+  activities already there from another source; a later archive import adds only activities older than the
+  first one from Garmin. Activities can be added by hand with Garmin too.
+- API: `POST /api/garmin/connect`, `POST /api/garmin/code`, `POST /api/garmin/sync`, `PUT/DELETE /api/garmin`;
+  `garmin` in `/api/status`; the import answer has `skipped_after_garmin`.
+- Optional dependency `trailbook[garmin]`; the Docker image installs it.
+
 ## [0.11.1] - 2026-10-17
 
 ### Fixed

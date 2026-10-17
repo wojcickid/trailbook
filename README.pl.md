@@ -54,6 +54,11 @@ Bez kont, bez chmury, bez śledzenia.
 - **Polski i angielski**, jednostki metryczne i imperialne, jasny i ciemny motyw.
 - **Dwie drogi**: import darmowego archiwum Stravy (ZIP) albo połączenie przez Strava API z automatycznym
   pobieraniem (wymaga subskrypcji Strava, zob. niżej). Prowadzi kreator – bez plików konfiguracyjnych.
+- **Garmin Connect (eksperymentalnie)**: nowe aktywności prosto z konta Garmin, raz na dobę o wybranej godzinie
+  i przyciskiem „Pobierz teraz” – z trasami z oryginalnych plików. Na wgranym archiwum Stravy dokłada to, co
+  przyszło po jego ostatniej aktywności, i zastępuje aktywności dodane ręcznie. Korzysta z nieoficjalnej
+  biblioteki [python-garminconnect](https://github.com/cyberjunky/python-garminconnect), więc może przestać
+  działać, gdy Garmin coś zmieni; zob. „Opcja 3” niżej.
 - **Tryb demo**: wszystko do wypróbowania na wygenerowanych danych, bez konta w Stravie.
 
 W planach: najlepsze odcinki w dłuższych biegach, oś czasu parkrun, przebieg butów.
@@ -108,6 +113,24 @@ Każda instancja Trailbook używa **własnej** aplikacji API w Stravie. Założe
 
 Pierwsze pobieranie idzie w tle. Nowe aktywności pobierają się co godzinę (do zmiany). Nowe aplikacje
 API w Stravie może używać tylko ich właściciel – dokładnie tyle, ile Trailbook potrzebuje.
+
+### Opcja 3: Garmin Connect (eksperymentalnie)
+
+Ustawienia → Garmin Connect (albo strona pierwszego uruchomienia): e-mail i hasło do Garmina oraz kod, który
+Garmin wysyła przy weryfikacji dwuetapowej. Trailbook zapisuje tylko sesję (`garmin/` w katalogu danych),
+nigdy hasła. Nowe aktywności pobierają się raz na dobę (domyślnie o 5:00 w strefie czasowej przeglądarki;
+można wyłączyć) i przyciskiem „Pobierz teraz”, najwyżej co 5 minut. Zwykły dzień to kilka zapytań: jedna strona
+listy aktywności i oryginalny plik każdej nowej (trasa); gdy Garmin odpowie „za dużo zapytań”, Trailbook czeka
+do następnego pobrania.
+
+- Przy wcześniej wgranym archiwum Stravy archiwum zostaje historią, a Garmin dokłada wszystko, co zaczęło się po
+  jego ostatniej aktywności. Aktywności dodane ręcznie są zastępowane do dnia najnowszej aktywności z Garmina
+  (oznaczony na nich start przechodzi na aktywność z Garmina). Późniejszy import archiwum dokłada tylko
+  aktywności starsze niż pierwsza z Garmina.
+- Bez archiwum Garmin przynosi całą historię (trasy dochodzą przy kolejnych pobraniach, po 100 naraz).
+- To nieoficjalne API, którego regulamin Garmina nie przewiduje – loguje się tak jak aplikacja Garmin Connect.
+  Może w każdej chwili przestać działać; pobrane dane zostają. Obraz Dockera ma bibliotekę; przy zwykłej
+  instalacji `pip install "trailbook[garmin]"`.
 
 ## API
 

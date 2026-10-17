@@ -161,6 +161,8 @@ function renderBanner(notice) {
     html = esc(t("sync.waiting", { time: new Date(s.waiting_until * 1000).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" }), n: s.fetched }));
   } else if (s.running) {
     html = esc(t("sync.running", { n: s.fetched }));
+  } else if (status.garmin?.running) {
+    html = esc(t("garmin.running"));
   } else if (status.tracks?.running) {
     html = esc(t("tracks.running", { done: status.tracks.done, total: status.tracks.total }));
   } else if (s.error && status.mode === "strava") { // sync errors only matter while connected to the API
@@ -175,11 +177,12 @@ function renderBanner(notice) {
   el.innerHTML = html;
   $("#leaveDemo")?.addEventListener("click", resetAll);
   clearTimeout(pollTimer);
-  if (s.running || status.tracks?.running || notice?.text === t("sync.connected")) {
+  const busy = () => status.sync.running || status.tracks?.running || status.garmin?.running;
+  if (busy() || notice?.text === t("sync.connected")) {
     pollTimer = setTimeout(async () => {
-      const wasRunning = status.sync.running || status.tracks?.running;
+      const wasRunning = busy();
       status = await api("GET", "/api/status");
-      if (wasRunning && !(status.sync.running || status.tracks?.running)) route(); else renderBanner();
+      if (wasRunning && !busy()) route(); else renderBanner();
     }, 3000);
   }
 }
@@ -237,7 +240,7 @@ function bindUpload(onDone) {
 function renderSetup(notice) {
   const el = $("#setup");
   el.hidden = false;
-  const s = status.setup;
+  const s = { ...status.setup, garmin_available: status.garmin?.available };
   const link = `<a href="https://www.strava.com/settings/api" target="_blank" rel="noopener">strava.com/settings/api</a>`;
   el.innerHTML = `
     <h1><img src="/static/icon.svg" alt="" width="32" height="32" style="vertical-align:-6px"> ${esc(t("setup.title"))}</h1>
@@ -249,6 +252,8 @@ function renderSetup(notice) {
       ${uploadWidget()}
       <p class="muted" style="font-size:14px;margin-bottom:0">${esc(t("setup.archive.note"))}</p>
     </section>
+    ${s.garmin_available ? `<h2 class="option">⌚ ${esc(t("setup.garmin.title"))}</h2>
+    <section class="card">${garminLoginForm(status.garmin)}</section>` : ""}
     <h2 class="option">${esc(t("setup.api.title"))}</h2>
     <p class="muted">${esc(t("setup.api.note"))}</p>
     <section class="card">
@@ -279,6 +284,7 @@ function renderSetup(notice) {
     <p class="muted" style="margin-top:20px">${th("setup.demo", { link: `<a href="#" id="demo">${esc(t("setup.demo_link"))}</a>` })}</p>`;
   $("#appMsg").className = "msg ok";
   bindUpload(() => { location.hash = "#dashboard"; boot(); });
+  bindGarminLogin(() => { location.hash = "#dashboard"; boot(); });
   $("#copyDomain").onclick = async () => {
     try { await navigator.clipboard.writeText(s.callback_domain); $("#copyDomain").textContent = t("setup.howto.copied"); } catch { /* clipboard needs HTTPS; the value is visible anyway */ }
   };
@@ -414,7 +420,7 @@ async function renderDashboard() {
   view.innerHTML = `
     <div class="grid">
       ${groupChips(d.groups, d.group)}
-      ${sourcesLine()}
+      ${sourcesLine()}${garminLine()}
       <div class="kpis">
         ${kpi(t("dash.week"), d.week, d, "week")}${kpi(t("dash.month"), d.month, d, "month")}${kpi(t("dash.year"), d.year, d, "year")}
         <button class="card kpi" data-period="all"><div class="lbl">${esc(t("dash.all_time"))} <span aria-hidden="true">›</span></div>
@@ -441,6 +447,7 @@ async function renderDashboard() {
   view.querySelectorAll(".list li").forEach((li) => (li.onclick = () => { location.hash = "#activities"; pendingDetail = +li.dataset.id; }));
   renderCalendarCard(d.group);
   renderGoalTiles();
+  bindGarminLine(view);
   view.querySelectorAll("[data-wm]").forEach((b) => (b.onclick = () => {
     weeklyMetric = b.dataset.wm;
     try { localStorage.setItem("trailbook.weeklyMetric", weeklyMetric); } catch { /* storage blocked */ }
@@ -568,7 +575,7 @@ async function showDetail(id, { noMap = false } = {}) {
 // ---------- activities added by hand (archive mode: between two imports of the Strava archive) ----------
 
 const MANUAL_TYPES = ["Run", "TrailRun", "Walk", "Hike", "Ride", "Swim", "Workout"];
-const canAddManual = () => status.mode === "archive";
+const canAddManual = () => ["archive", "garmin"].includes(status.mode);
 const manualMark = (a) => (a.source === "manual" ? ` <span class="manual-mark" title="${esc(t("manual.marker"))}">✍</span>` : "");
 const sportLabel = (type) => { const s = t(`sport.${type}`); return s[0].toUpperCase() + s.slice(1); };
 // a name like Strava gives: "Morning Run", "Poranny bieg" (Polish adjectives follow the noun's gender)
@@ -1529,6 +1536,125 @@ async function renderGoalTiles() {
   box.hidden = false;
 }
 
+// ---------- Garmin Connect (experimental): connect, daily fetch, the "fetch now" button ----------
+
+const timeOf = (unix) => new Date(unix * 1000).toLocaleString(lang, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const sinceLabel = (unix) => {
+  const d = new Date(unix * 1000), today = new Date();
+  const hm = d.toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" });
+  return d.toDateString() === today.toDateString() ? t("garmin.today_at", { time: hm }) : timeOf(unix);
+};
+const garminError = (g) => (g.error_code ? t(`garmin.error.${g.error_code}`) : g.error ? t("garmin.error.generic", { error: g.error }) : "");
+
+// the fetch button: the server allows one run every few minutes and answers 429 with the seconds to wait
+async function garminFetch(msgEl) {
+  try {
+    await api("POST", "/api/garmin/sync");
+  } catch (err) {
+    const d = err.body?.detail;
+    if (msgEl) msgEl.textContent = d?.code === "cooldown" ? t("garmin.cooldown", { n: Math.ceil(d.retry_after / 60) }) : t(`garmin.error.${d?.code || "generic"}`, { error: d?.detail || "" });
+    return;
+  }
+  status = await api("GET", "/api/status");
+  status.garmin.running = true; // the run starts in the background a moment later
+  renderBanner();
+}
+
+function garminLoginForm(g) {
+  if (!g.available) return `<p class="muted" style="font-size:14px">${esc(t("garmin.unavailable"))}</p>`;
+  return `<p class="muted" style="font-size:14px">${esc(t("garmin.note"))}</p>
+    <div id="gLogin" ${g.waiting_for_code ? "hidden" : ""}>
+      <label for="gEmail">${esc(t("garmin.email"))}</label><input id="gEmail" type="email" autocomplete="username">
+      <label for="gPass">${esc(t("garmin.password"))}</label><input id="gPass" type="password" autocomplete="current-password">
+      <div style="margin-top:12px"><button class="primary" id="gConnect">${esc(t("garmin.connect"))}</button></div>
+    </div>
+    <div id="gCodeBox" ${g.waiting_for_code ? "" : "hidden"}>
+      <label for="gCode">${esc(t("garmin.code"))}</label><input id="gCode" inputmode="numeric" autocomplete="one-time-code" maxlength="8">
+      <div style="margin-top:12px"><button class="primary" id="gSendCode">${esc(t("garmin.code_send"))}</button></div>
+    </div>
+    <div class="msg bad" id="gMsg" role="alert"></div>`;
+}
+
+function bindGarminLogin(onDone) {
+  const msg = $("#gMsg");
+  if (!$("#gConnect")) return;
+  const failed = (err) => {
+    const d = err.body?.detail;
+    msg.textContent = t(`garmin.error.${d?.code || "generic"}`, { error: d?.detail || err.message });
+  };
+  $("#gConnect").onclick = async () => {
+    msg.textContent = "";
+    $("#gConnect").disabled = true;
+    $("#gConnect").textContent = t("garmin.connecting");
+    try {
+      const r = await api("POST", "/api/garmin/connect", { email: $("#gEmail").value.trim(), password: $("#gPass").value, tz: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" });
+      $("#gPass").value = "";
+      if (r.code_needed) { $("#gLogin").hidden = true; $("#gCodeBox").hidden = false; $("#gCode").focus(); return; }
+      onDone();
+    } catch (err) {
+      failed(err);
+    } finally {
+      $("#gConnect").disabled = false;
+      $("#gConnect").textContent = t("garmin.connect");
+    }
+  };
+  $("#gSendCode").onclick = async () => {
+    msg.textContent = "";
+    try { await api("POST", "/api/garmin/code", { code: $("#gCode").value.trim() }); onDone(); } catch (err) {
+      if (err.status === 410) { $("#gLogin").hidden = false; $("#gCodeBox").hidden = true; }
+      failed(err);
+    }
+  };
+}
+
+function garminCard() {
+  const g = status.garmin;
+  if (!g || ["demo", "strava"].includes(status.mode)) return "";
+  if (!g.connected) return `<section class="card"><h3>⌚ ${esc(t("garmin.title"))}</h3>${garminLoginForm(g)}</section>`;
+  const hours = Array.from({ length: 24 }, (_, h) => `<option value="${h}">${pad(h)}:00</option>`).join("");
+  const lines = [
+    g.last_run ? `${esc(t("garmin.last", { when: sinceLabel(g.last_run) }))}${g.error ? "" : ` · ${esc(t("garmin.added", { n: g.added }))}${g.replaced ? ` · ${esc(t("garmin.replaced", { n: g.replaced }))}` : ""}`}` : esc(t("garmin.never")),
+    g.next_run ? esc(t("garmin.next", { when: timeOf(g.next_run) })) : "",
+    g.since ? esc(t("garmin.since", { date: date(g.since) })) : "",
+    g.routes_left ? esc(t("garmin.routes_left", { n: g.routes_left })) : "",
+  ].filter(Boolean);
+  return `<section class="card"><h3>⌚ ${esc(t("garmin.title"))}</h3>
+    <p style="font-size:14px">${lines.join("<br>")}</p>
+    ${g.error ? `<p class="msg bad">${esc(garminError(g))}</p>` : ""}
+    <label for="gHour">${esc(t("garmin.daily"))}</label>
+    <select id="gHour"><option value="">${esc(t("garmin.daily_off"))}</option>${hours}</select>
+    <div class="pw-buttons" style="margin-top:12px"><button class="primary" id="gFetch" ${g.running ? "disabled" : ""}>↻ ${esc(t("garmin.fetch"))}</button>
+      <button class="link danger-link" id="gDisconnect">${esc(t("garmin.disconnect"))}</button></div>
+    <div class="msg bad" id="gMsg" role="alert"></div>
+  </section>`;
+}
+
+function bindGarminCard() {
+  const g = status.garmin;
+  if (!g?.connected) { bindGarminLogin(async () => { status = await api("GET", "/api/status"); renderSettings(); renderBanner(); }); return; }
+  $("#gHour").value = g.hour ?? "";
+  $("#gHour").onchange = async (e) => { await api("PUT", "/api/garmin", { hour: e.target.value === "" ? null : +e.target.value }); status = await api("GET", "/api/status"); renderSettings(); };
+  $("#gFetch").onclick = () => garminFetch($("#gMsg"));
+  $("#gDisconnect").onclick = async () => {
+    if (!confirm(t("garmin.disconnect_confirm"))) return;
+    await api("DELETE", "/api/garmin");
+    status = await api("GET", "/api/status");
+    renderSettings();
+  };
+}
+
+// dashboard and plan: "⌚ Garmin: today 05:02 · ↻"
+function garminLine() {
+  const g = status.garmin;
+  if (!g?.connected) return "";
+  const when = g.last_success ? sinceLabel(g.last_success) : t("garmin.never_short");
+  return `<div class="sources-line garmin-line">⌚ ${esc(t("garmin.line", { when }))}${g.error ? ` · <span class="bad-text">${esc(t("garmin.line_error"))}</span>` : ""}
+    <button class="link" data-garmin-fetch ${g.running ? "disabled" : ""}>↻ ${esc(t("garmin.fetch_short"))}</button> <span class="muted" data-garmin-msg></span></div>`;
+}
+function bindGarminLine(root) {
+  root.querySelectorAll("[data-garmin-fetch]").forEach((b) => (b.onclick = () => garminFetch(b.parentElement.querySelector("[data-garmin-msg]"))));
+}
+
 // ---------- training plan: planned workouts week by week, compared with what was done ----------
 
 const PLAN_KINDS = ["easy", "long", "quality", "race", "strength", "cross", "rest"];
@@ -1592,6 +1718,7 @@ async function renderPlan() {
   view.innerHTML = `<div class="acts-head"><h1>${esc(t("plan.title"))}</h1>
       <div class="plan-actions"><button class="primary" id="pAdd">+ ${esc(t("plan.add"))}</button><button id="pImport">${esc(t("plan.import"))}</button></div></div>
     <div class="grid" style="max-width:860px">
+      ${garminLine()}
       ${p.range ? `<section class="card plan-sum">
         <div class="muted">${esc(planDay(p.range.first, { day: "numeric", month: "short" }))} – ${esc(planDay(p.range.last, { day: "numeric", month: "short", year: "numeric" }))}</div>
         <div class="plan-sum-row"><span>${esc(t("plan.planned_km"))}</span><b class="num">${distance(tot.planned_distance, 0)}</b></div>
@@ -1603,6 +1730,7 @@ async function renderPlan() {
       ${p.range ? `<div><button class="danger" id="pClear">${esc(t("plan.delete_all"))}</button></div>` : ""}
     </div>`;
   $("#pAdd").onclick = () => workoutForm();
+  bindGarminLine(view);
   $("#pImport").onclick = () => importPlanForm();
   if ($("#pClear")) $("#pClear").onclick = async () => {
     if (!confirm(t("plan.delete_all_confirm"))) return;
@@ -1965,9 +2093,10 @@ function renderSettings() {
       <section class="card">
         <h3>${esc(t("set.connection"))}</h3>
         ${s.mode === "strava" ? `<p>${esc(t("set.athlete", { name }))}<br><span class="muted">${esc(t("set.last_sync", { when: last }))}</span></p>
-          <button id="syncNow">${esc(t("set.sync_now"))}</button>` : `<p>${esc(t(s.mode === "archive" ? "set.archive_mode" : "set.demo_active"))}</p>`}
+          <button id="syncNow">${esc(t("set.sync_now"))}</button>` : `<p>${esc(t(s.mode === "archive" ? (s.garmin?.connected ? "set.archive_garmin_mode" : "set.archive_mode") : s.mode === "garmin" ? "set.garmin_mode" : "set.demo_active"))}</p>`}
         <div style="margin-top:14px"><button class="danger" id="reset">${esc(t(s.mode === "demo" ? "set.reset_demo" : "set.reset"))}</button></div>
       </section>
+      ${garminCard()}
       <section class="card">
         <h3>${esc(t("set.import"))}</h3>
         <p class="muted" style="font-size:14px">${esc(t("set.import_hint"))}</p>
@@ -1992,6 +2121,7 @@ function renderSettings() {
   $("#units").onchange = async (e) => { await api("PUT", "/api/settings", { units: e.target.value }); units = e.target.value; };
   $("#reset").onclick = () => resetAll(s.mode !== "demo");
   bindUpload(async () => { status = await api("GET", "/api/status"); dashGroup = null; acts = { ...acts, groups: {} }; route(); });
+  if (status.garmin && !["demo", "strava"].includes(s.mode)) bindGarminCard();
   if ($("#syncNow")) $("#syncNow").onclick = async () => { await api("POST", "/api/sync"); status = await api("GET", "/api/status"); status.sync.running = true; renderBanner(); };
 }
 

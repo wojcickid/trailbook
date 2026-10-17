@@ -7,7 +7,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 COPY pyproject.toml README.md LICENSE ./
 COPY trailbook ./trailbook
-RUN pip install --no-cache-dir . \
+RUN pip install --no-cache-dir ".[garmin]" \
     && useradd --system --uid 10001 --no-create-home trailbook \
     && mkdir -p /data && chown trailbook /data
 

@@ -56,6 +56,11 @@ No accounts, no cloud, no tracking.
 - **English and Polish**, metric and imperial units, light and dark theme.
 - **Two ways in**: import the free Strava archive (ZIP), or connect through the Strava API for automatic
   updates (requires a Strava subscription, see below). A setup wizard guides you – no config files.
+- **Garmin Connect (experimental)**: new activities straight from your Garmin account, once a day at an hour
+  you pick and with a "Fetch now" button – with routes from the original files. On top of an imported Strava
+  archive it adds what came after the archive's last activity and replaces activities added by hand. It uses
+  the unofficial [python-garminconnect](https://github.com/cyberjunky/python-garminconnect) library, so it can
+  break when Garmin changes something; see "Option 3" below.
 - **Demo mode**: try everything with generated data, without a Strava account.
 
 Planned: best efforts within longer runs, parkrun timeline, shoe mileage.
@@ -110,6 +115,24 @@ Every Trailbook instance uses its **own** Strava API application. Creating it ta
 
 The first download runs in the background. New activities are fetched every hour (configurable).
 New Strava API applications can only be used by their owner, which is exactly what Trailbook needs.
+
+### Option 3: Garmin Connect (experimental)
+
+Settings → Garmin Connect (or the first-run page): your Garmin e-mail and password, and the code Garmin
+sends when two-step verification is on. Trailbook keeps only the session tokens (`garmin/` in the data
+directory), never the password. New activities are fetched once a day (05:00 by default, in your browser's
+time zone; or off) and with the "Fetch now" button, at most every 5 minutes. A normal day costs a few
+requests: one page of the activity list and the original file of each new activity for its route; when
+Garmin answers "too many requests", Trailbook waits for the next scheduled fetch.
+
+- With a Strava archive imported first, the archive stays the history and Garmin brings everything that
+  started after its last activity. Activities added by hand are replaced up to the day of the newest Garmin
+  activity (a race marked on one moves to the Garmin activity). A later archive import adds only activities
+  older than the first one from Garmin.
+- Without an archive, Garmin brings your whole history (routes follow over the next fetches, 100 at a time).
+- This uses an unofficial API that Garmin's terms do not provide for, the same way the Garmin Connect app
+  signs in. It can stop working at any time; what was fetched stays. The Docker image includes the library;
+  for a plain install use `pip install "trailbook[garmin]"`.
 
 ## API
 

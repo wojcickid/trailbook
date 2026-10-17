@@ -21,7 +21,7 @@ from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__, archive, demo, sports, stats
+from . import __version__, archive, demo, garmin, sports, stats
 from .config import Config
 from .db import Database
 from .strava import StravaClient, StravaError
@@ -53,16 +53,20 @@ API_TAGS = {
     "races": "races",
     "goals": "goals",
     "plan": "plan",
+    "garmin": "garmin",
 }
 
 log = logging.getLogger("trailbook")
 
 
-def create_app(config: Config | None = None, client_factory=StravaClient) -> FastAPI:
+def create_app(
+    config: Config | None = None, client_factory=StravaClient, garmin_factory=garmin.GarminClient
+) -> FastAPI:
     config = config or Config.from_env()
     db = Database(config.db_path)
     syncer = Syncer(db, config.sync_interval, client_factory)
     importer = TrackImporter(db, config.data_dir)
+    garmin_sync = garmin.GarminSync(db, config.data_dir, garmin_factory)
 
     if config.demo and db.get("mode") is None:
         _enter_demo(db)
@@ -71,9 +75,11 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
     async def lifespan(_: FastAPI):
         syncer.start()
         importer.resume()  # a route import interrupted by a restart continues
+        garmin_sync.start()
         yield
         syncer.stop()
         importer.stop()
+        garmin_sync.stop()
 
     app = FastAPI(
         title="Trailbook",
@@ -88,6 +94,7 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
     )
     app.add_middleware(GZipMiddleware, minimum_size=2000)  # the heatmap sends thousands of routes
     app.state.db, app.state.syncer, app.state.config, app.state.importer = db, syncer, config, importer
+    app.state.garmin = garmin_sync
 
     def redirect_uri(request: Request) -> str:
         base = config.public_url or str(request.base_url).rstrip("/")
@@ -126,6 +133,7 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
             "map": {"tiles": config.map_tiles, "attribution": config.map_attribution},
             "sync": syncer.status(),
             "tracks": importer.status(),
+            "garmin": garmin_sync.status(),
         }
 
     class SettingsIn(BaseModel):
@@ -213,8 +221,8 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
     @app.post("/api/setup/demo")
     def start_demo() -> dict[str, bool]:
         """Switches to demo mode with generated activities (not possible while connected to Strava)."""
-        if db.get("mode") == "strava":
-            raise HTTPException(409, "disconnect Strava first")
+        if db.get("mode") == "strava" or garmin_sync.settings():
+            raise HTTPException(409, "disconnect Strava or Garmin first")
         _enter_demo(db)
         return {"ok": True}
 
@@ -243,6 +251,12 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
                 raise HTTPException(422, {"code": exc.code, "detail": exc.detail}) from exc
             if db.get("mode") == "demo":
                 db.clear_activities()
+            # with Garmin connected, Garmin has the newer activities: the archive only adds older ones
+            first_garmin = garmin_sync.first_activity()
+            skipped = 0
+            if first_garmin:
+                kept = [r for r in rows if r["start_date"] < first_garmin]
+                skipped, rows = len(rows) - len(kept), kept
             db.upsert_activities(rows)
             # activities added by hand are replaced by the real ones, up to the last day of the archive
             replaced = {"removed": 0, "races_moved": 0}
@@ -263,6 +277,7 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
             "total": db.activity_count(),
             "manual_removed": replaced["removed"],
             "races_moved": replaced["races_moved"],
+            "skipped_after_garmin": skipped,
         }
 
     @app.post("/api/sync")
@@ -283,6 +298,7 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
                 client.deauthorize(token["access_token"])
             except Exception:  # best effort: the user can also revoke access on strava.com
                 log.warning("Deauthorization failed", exc_info=True)
+        garmin_sync.disconnect()
         db.clear_activities()
         db.delete("strava_token", "strava_app", "athlete", "mode", "last_sync", "oauth_state", "last_import")
         syncer.forget()
@@ -569,7 +585,7 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
 
     def require_archive() -> None:
         # with the Strava API connected new activities arrive by themselves; demo has made-up data
-        if db.get("mode") != "archive":
+        if db.get("mode") not in ("archive", "garmin"):
             raise HTTPException(409, "activities can be added by hand only with an imported archive")
 
     @app.post("/api/activities/manual")
@@ -595,6 +611,80 @@ def create_app(config: Config | None = None, client_factory=StravaClient) -> Fas
         """Deletes an activity added by hand."""
         if not db.delete_manual(activity_id):
             raise HTTPException(404, "no such activity added by hand")
+        return {"ok": True}
+
+    # --- Garmin Connect (experimental, unofficial API) -----------------------------------------
+
+    class GarminLogin(BaseModel):
+        email: str = Field(min_length=3, max_length=200)
+        password: str = Field(min_length=1, max_length=200)
+        tz: str = "UTC"
+
+    class GarminCode(BaseModel):
+        code: str = Field(pattern=r"^\d{4,8}$")
+
+    class GarminSettings(BaseModel):
+        hour: int | None = Field(ge=0, le=23)  # None: no daily fetch, only the button
+
+    def garmin_error(exc: garmin.GarminError) -> HTTPException:
+        status_code = {"rate_limited": 429, "login": 401, "unavailable": 503, "expired": 410}.get(
+            exc.code, 502
+        )
+        return HTTPException(status_code, {"code": exc.code or "error", "detail": str(exc)[:300]})
+
+    @app.post("/api/garmin/connect")
+    def garmin_connect(body: GarminLogin) -> dict[str, bool]:
+        """Signs in to Garmin Connect; the password is not stored, only the session tokens. When Garmin asks
+        for a two-factor code, the answer says so and ``POST /api/garmin/code`` finishes the login."""
+        if db.get("mode") in ("demo", "strava"):
+            raise HTTPException(409, {"code": "mode"})
+        try:
+            ZoneInfo(body.tz)
+        except (ZoneInfoNotFoundError, ValueError) as exc:
+            raise HTTPException(422, {"code": "timezone"}) from exc
+        try:
+            needs_code = garmin_sync.connect(body.email.strip(), body.password, body.tz)
+        except garmin.GarminError as exc:
+            raise garmin_error(exc) from exc
+        if not needs_code and db.get("mode", "setup") == "setup":
+            db.set("mode", "garmin")
+        return {"code_needed": needs_code}
+
+    @app.post("/api/garmin/code")
+    def garmin_code(body: GarminCode) -> dict[str, bool]:
+        """The two-factor code of a login started with ``POST /api/garmin/connect``."""
+        try:
+            garmin_sync.submit_code(body.code)
+        except garmin.GarminError as exc:
+            raise garmin_error(exc) from exc
+        if db.get("mode", "setup") == "setup":
+            db.set("mode", "garmin")
+        return {"ok": True}
+
+    @app.post("/api/garmin/sync")
+    def garmin_fetch() -> dict[str, bool]:
+        """Fetches new activities now (at most every 5 minutes; otherwise 429 with ``retry_after``)."""
+        try:
+            garmin_sync.trigger()
+        except garmin.Cooldown as exc:
+            raise HTTPException(429, {"code": "cooldown", "retry_after": exc.retry_after}) from exc
+        except garmin.GarminError as exc:
+            raise garmin_error(exc) from exc
+        return {"ok": True}
+
+    @app.put("/api/garmin")
+    def garmin_settings(body: GarminSettings) -> dict[str, bool]:
+        """The hour of the daily fetch (athlete's time zone), or ``null`` for the button only."""
+        try:
+            garmin_sync.set_hour(body.hour)
+        except garmin.GarminError as exc:
+            raise garmin_error(exc) from exc
+        return {"ok": True}
+
+    @app.delete("/api/garmin")
+    def garmin_disconnect() -> dict[str, bool]:
+        """Forgets the Garmin session tokens; activities already fetched stay."""
+        garmin_sync.disconnect()
         return {"ok": True}
 
     # --- API documentation (Swagger UI from vendor/, no CDN) -----------------------------------

@@ -19,6 +19,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Garmin Connect as a source (experimental): the unofficial python-garminconnect library
+garmin = [
+    "garminconnect>=0.3.19",
+]
 dev = [
     "pytest>=8",
     "ruff>=0.6",
@@ -34,7 +38,7 @@ packages = ["trailbook"]
 version = { attr = "trailbook.__version__" }
 
 [tool.setuptools.package-data]
-trailbook = ["static/*", "static/i18n/*", "static/vendor/leaflet/*", "static/vendor/naturalearth/*"]
+trailbook = ["static/*", "static/i18n/*", "static/vendor/leaflet/*", "static/vendor/naturalearth/*", "static/vendor/swagger-ui/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
