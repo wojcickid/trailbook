@@ -6,6 +6,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-10-17
+
 ### Added
 - Training plan (new "Plan" tab): workouts planned on days – easy run, long run, hard workout, race,
   strength, cross-training or rest – with an optional time, distance or duration and notes. Weeks show
@@ -230,7 +232,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - Demo mode with generated, made-up activities.
 - Docker image and Compose file.
 
-[Unreleased]: https://github.com/wojcickid/trailbook/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/wojcickid/trailbook/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/wojcickid/trailbook/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/wojcickid/trailbook/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/wojcickid/trailbook/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/wojcickid/trailbook/compare/v0.7.0...v0.8.0
