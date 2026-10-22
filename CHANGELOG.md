@@ -6,6 +6,16 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-10-23
+
+### Added
+- Year in review for one sport group: chips under the years switch between all sports and a group (run,
+  walk, ride, swim, other). Totals, the comparison with the previous year, rhythm, highlights and the
+  calendar then count only that group, the sports card splits it into sport types, and best results show
+  for running only. The group is kept in the address (`#year/2025/run`) and the period summary's link to
+  the year passes its group on. API: `group` on `/api/year/{year}`, with `groups` and `by_sport` in the
+  answer.
+
 ## [0.13.0] - 2026-10-22
 
 ### Added
@@ -273,7 +283,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - Demo mode with generated, made-up activities.
 - Docker image and Compose file.
 
-[Unreleased]: https://github.com/wojcickid/trailbook/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/wojcickid/trailbook/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/wojcickid/trailbook/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/wojcickid/trailbook/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/wojcickid/trailbook/compare/v0.11.1...v0.12.0
 [0.11.1]: https://github.com/wojcickid/trailbook/compare/v0.11.0...v0.11.1
