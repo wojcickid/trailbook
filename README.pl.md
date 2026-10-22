@@ -35,7 +35,9 @@ Bez kont, bez chmury, bez śledzenia.
   wolne, z godziną, dystansem lub czasem i opisem – tydzień po tygodniu na tle tego, co zrobione: bieg
   w dniu zaplanowanego biegu zalicza trening, niezrobione są widoczne, a siłę w domu można odhaczyć ręcznie.
   Każdy tydzień porównuje kilometry z planu i przebiegnięte, pulpit pokazuje dzisiejszy i następny trening.
-  Treningi dodajesz pojedynczo albo wczytujesz cały plan z JSON (to samo robi `POST /api/plan`).
+  Treningi dodajesz pojedynczo albo wczytujesz cały plan z JSON (to samo robi `POST /api/plan`). Przy
+  połączonym Garminie wysyłasz treningi do kalendarza Garmin Connect – z własnymi krokami (rozgrzewka,
+  powtórzenia, tętno albo tempo, ćwiczenia siłowe z seriami i ciężarem), zob. „Wysyłanie planu do Garmina”.
 - **Mapa cieplna**: wszystkie trasy na jednej mapie, z filtrem sportu i roku – najczęściej używane ścieżki
   świecą najmocniej. Kliknięcie trasy pokazuje szczegóły; każda aktywność ma też małą mapkę swojej trasy.
 - **Wyniki**:
@@ -131,6 +133,33 @@ do następnego pobrania.
 - To nieoficjalne API, którego regulamin Garmina nie przewiduje – loguje się tak jak aplikacja Garmin Connect.
   Może w każdej chwili przestać działać; pobrane dane zostają. Obraz Dockera ma bibliotekę; przy zwykłej
   instalacji `pip install "trailbook[garmin]"`.
+
+#### Wysyłanie planu do Garmina
+
+Przy połączonym Garminie zakładka Plan wysyła treningi do kalendarza Garmin Connect – „Wyślij do Garmina” dla
+zakresu dni (od dziś; minione dni i wolne są pomijane) albo „Wyślij ponownie” / „Usuń z Garmina” przy jednym
+treningu. Zegarek pobiera je przy synchronizacji. Treningi o tej samej treści dzielą jeden trening w bibliotece
+Garmina; znaczek w planie pokazuje, co jest w Garminie i co zmieniło się po wysłaniu. Usuwając wysłany trening,
+Trailbook pyta, czy usunąć go też z Garmina. Wysyłanie odbywa się tylko na żądanie.
+
+Trening idzie jako jeden krok na cały dystans albo czas, albo z własnymi krokami (`steps`, w formularzu
+treningu w „Zaawansowane” albo w importowanym JSON):
+
+```json
+[
+  {"type": "warmup", "time": 900},
+  {"repeat": 6, "steps": [{"type": "interval", "time": 20}, {"type": "recovery", "time": 60}]},
+  {"type": "cooldown", "distance": 3500, "hr": [90, 140]}
+]
+```
+
+- `type`: `warmup`, `interval`, `recovery`, `rest`, `cooldown` albo `other`; koniec po `distance` (metry) albo
+  `time` (sekundy), bez nich – przyciskiem okrążenia; opcjonalny cel `hr` [od, do] albo `pace` [od, do]
+  (sekundy na km) i `note` widoczna na zegarku.
+- Powtórzenia: `{"repeat": n, "steps": [...], "skip_last_rest": true}` (jeden poziom).
+- Siła: `{"exercise": "LUNGE/DUMBBELL_BULGARIAN_SPLIT_SQUAT", "sets": 3, "reps": 10, "rest": 30, "weight": 12,
+  "note": "..."}` albo `"time": 45` zamiast `reps`; nazwy ćwiczeń to `KATEGORIA/ĆWICZENIE` z katalogu Garmina
+  (zob. `garminconnect.exercises`), ciężar w kg.
 
 ## API
 

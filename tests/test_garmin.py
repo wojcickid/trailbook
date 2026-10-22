@@ -51,6 +51,9 @@ class FakeGarmin:
     needs_code = False
     fail: str | None = None  # error code raised by the next call
     calls: list[tuple] = []
+    library: dict[int, dict[str, Any]] = {}  # workouts (templates) by id
+    calendar: dict[int, tuple[int, str]] = {}  # entries: id → (workout id, day)
+    fail_on: dict[str, str] = {}  # method → error code it raises (every time)
 
     def __init__(self, token_dir):
         self.token_dir = token_dir
@@ -89,10 +92,38 @@ class FakeGarmin:
     def forget(self):
         FakeGarmin.calls.append(("forget",))
 
+    def _check(self, method):
+        FakeGarmin.calls.append((method,))
+        if method in FakeGarmin.fail_on:
+            raise garmin.GarminError("fake", FakeGarmin.fail_on[method])
+
+    def upload_workout(self, workout):
+        self._check("upload")
+        workout_id = 700 + len(FakeGarmin.calls)
+        FakeGarmin.library[workout_id] = workout
+        return workout_id
+
+    def schedule_workout(self, workout_id, day):
+        self._check("schedule")
+        assert workout_id in FakeGarmin.library
+        entry = 800 + len(FakeGarmin.calls)
+        FakeGarmin.calendar[entry] = (workout_id, day)
+        return entry
+
+    def unschedule_workout(self, entry):
+        self._check("unschedule")
+        if FakeGarmin.calendar.pop(entry, None) is None:
+            raise garmin.GarminError("not found")
+
+    def delete_workout(self, workout_id):
+        self._check("delete")
+        FakeGarmin.library.pop(workout_id)
+
 
 @pytest.fixture
 def fake_garmin():
     FakeGarmin.items, FakeGarmin.needs_code, FakeGarmin.fail, FakeGarmin.calls = [], False, None, []
+    FakeGarmin.library, FakeGarmin.calendar, FakeGarmin.fail_on = {}, {}, {}
     return FakeGarmin
 
 

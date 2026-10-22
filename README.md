@@ -35,7 +35,9 @@ No accounts, no cloud, no tracking.
   with a time, distance or duration and notes – shown week by week against what you did: runs on the day
   of a planned run count as done, missed ones show up, and strength at home can be ticked by hand. Each
   week compares planned and run kilometres, the dashboard shows today's workout and the next one. Add
-  workouts one by one or import a whole plan as JSON (`POST /api/plan` does the same).
+  workouts one by one or import a whole plan as JSON (`POST /api/plan` does the same). With Garmin
+  connected, send workouts to the Garmin Connect calendar – with their own steps (warm-up, repeats, heart
+  rate or pace, strength exercises with sets and weight), see "Sending the plan to Garmin" below.
 - **Heatmap**: all your routes on one map, filtered by sport and year – the paths you use most glow
   brightest. Click a route for its details; each activity also shows a small map of its route.
 - **Results**:
@@ -133,6 +135,33 @@ Garmin answers "too many requests", Trailbook waits for the next scheduled fetch
 - This uses an unofficial API that Garmin's terms do not provide for, the same way the Garmin Connect app
   signs in. It can stop working at any time; what was fetched stays. The Docker image includes the library;
   for a plain install use `pip install "trailbook[garmin]"`.
+
+#### Sending the plan to Garmin
+
+With Garmin connected, the Plan tab sends workouts to the Garmin Connect calendar – "Send to Garmin" for a
+range of days (from today; past and rest days are left out), or "Send again" / "Remove from Garmin" on one
+workout. The watch picks them up when it syncs. Workouts with the same content share one workout in the
+Garmin library; a mark in the plan shows what is on Garmin and what changed after sending. Deleting a
+workout that was sent asks whether to remove it from Garmin too. Sending happens only when you ask.
+
+A workout goes as one step over its distance or time, or with its own steps (`steps`, in the workout form
+under "Advanced" or in the imported JSON):
+
+```json
+[
+  {"type": "warmup", "time": 900},
+  {"repeat": 6, "steps": [{"type": "interval", "time": 20}, {"type": "recovery", "time": 60}]},
+  {"type": "cooldown", "distance": 3500, "hr": [90, 140]}
+]
+```
+
+- `type`: `warmup`, `interval`, `recovery`, `rest`, `cooldown` or `other`; ends after `distance` (metres) or
+  `time` (seconds), or at the lap button; optional target `hr` [from, to] or `pace` [from, to] (seconds per
+  km) and a `note` shown on the watch.
+- Repeats: `{"repeat": n, "steps": [...], "skip_last_rest": true}` (one level).
+- Strength workouts: `{"exercise": "LUNGE/DUMBBELL_BULGARIAN_SPLIT_SQUAT", "sets": 3, "reps": 10, "rest": 30,
+  "weight": 12, "note": "..."}`, or `"time": 45` instead of `reps`; exercise names are Garmin's
+  `CATEGORY/EXERCISE` (see `garminconnect.exercises`), weight in kg.
 
 ## API
 

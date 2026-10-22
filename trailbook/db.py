@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 ACTIVITY_COLUMNS = (
     "id",
@@ -118,6 +118,27 @@ class Database:
                         status    TEXT             -- NULL: from the activities, or 'done'/'skipped' by hand
                     );
                     CREATE INDEX IF NOT EXISTS idx_plan_date ON plan_workouts(date);
+                    """
+                )
+            if version < 6:
+                # workout steps (JSON, see garmin_plan) and where a workout stands in the Garmin calendar:
+                # its entry there, '<template hash>@<day>' as sent, why the last sending failed
+                have = {r[1] for r in conn.execute("PRAGMA table_info(plan_workouts)")}
+                for column, kind in (
+                    ("steps", "TEXT"),
+                    ("garmin_schedule", "INTEGER"),
+                    ("garmin_sent", "TEXT"),
+                    ("garmin_error", "TEXT"),
+                ):
+                    if column not in have:
+                        conn.execute(f"ALTER TABLE plan_workouts ADD COLUMN {column} {kind}")
+                conn.executescript(
+                    """
+                    CREATE TABLE IF NOT EXISTS garmin_templates (
+                        hash       TEXT PRIMARY KEY,  -- the workout's content (garmin_plan.fingerprint)
+                        workout_id INTEGER NOT NULL,  -- in the Garmin library
+                        kept       INTEGER NOT NULL DEFAULT 0  -- used by entries left on Garmin: kept there
+                    );
                     """
                 )
             conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
@@ -293,13 +314,24 @@ class Database:
 
     # --- training plan ------------------------------------------------------------------------
 
-    WORKOUT_COLUMNS = ("date", "time", "kind", "title", "distance", "duration", "notes")
+    WORKOUT_COLUMNS = ("date", "time", "kind", "title", "distance", "duration", "notes", "steps")
+
+    @staticmethod
+    def _workout(row: sqlite3.Row) -> dict[str, Any]:
+        w = dict(row)
+        w["steps"] = json.loads(w["steps"]) if w["steps"] else None
+        return w
+
+    def _workout_values(self, workout: dict[str, Any]) -> tuple[Any, ...]:
+        w = {"notes": ""} | workout
+        w["steps"] = json.dumps(w["steps"], ensure_ascii=False) if w.get("steps") else None
+        return tuple(w.get(c) for c in self.WORKOUT_COLUMNS)
 
     def workouts(self, first: str | None = None, last: str | None = None) -> list[dict[str, Any]]:
         """Planned workouts between two days (YYYY-MM-DD, both included), in day and time order."""
         with self.connect() as conn:
             return [
-                dict(r)
+                self._workout(r)
                 for r in conn.execute(
                     "SELECT * FROM plan_workouts WHERE date >= ? AND date <= ? "
                     "ORDER BY date, time IS NULL, time, id",
@@ -310,11 +342,16 @@ class Database:
     def workout(self, workout_id: int) -> dict[str, Any] | None:
         with self.connect() as conn:
             row = conn.execute("SELECT * FROM plan_workouts WHERE id = ?", (workout_id,)).fetchone()
-        return dict(row) if row else None
+        return self._workout(row) if row else None
+
+    def replaced_workouts(self, workouts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """The workouts :meth:`add_workouts` with ``replace`` would delete."""
+        days = [w["date"] for w in workouts]
+        return self.workouts(min(days), max(days)) if days else []
 
     def add_workouts(self, workouts: Iterable[dict[str, Any]], replace: bool = False) -> list[int]:
         """Adds workouts; with ``replace``, first deletes the plan between their first and last day."""
-        rows = [tuple(({"notes": ""} | w).get(c) for c in self.WORKOUT_COLUMNS) for w in workouts]
+        rows = [self._workout_values(w) for w in workouts]
         with self.connect() as conn:
             if replace and rows:
                 days = [r[0] for r in rows]
@@ -335,7 +372,7 @@ class Database:
             columns = ", ".join(f"{c} = ?" for c in self.WORKOUT_COLUMNS)
             cur = conn.execute(
                 f"UPDATE plan_workouts SET {columns} WHERE id = ?",
-                (*(({"notes": ""} | workout).get(c) for c in self.WORKOUT_COLUMNS), workout_id),
+                (*self._workout_values(workout), workout_id),
             )
             return bool(cur.rowcount)
 
@@ -356,12 +393,58 @@ class Database:
         with self.connect() as conn:
             conn.execute("DELETE FROM plan_workouts WHERE id = ?", (workout_id,))
 
+    # --- the plan in the Garmin calendar (garmin_plan) ----------------------------------------
+
+    def set_garmin_sent(self, workout_id: int, schedule: int | None, sent: str | None) -> None:
+        with self.connect() as conn:
+            conn.execute(
+                "UPDATE plan_workouts SET garmin_schedule = ?, garmin_sent = ?, garmin_error = NULL "
+                "WHERE id = ?",
+                (schedule, sent, workout_id),
+            )
+
+    def set_garmin_error(self, workout_id: int, error: str) -> None:
+        with self.connect() as conn:
+            conn.execute("UPDATE plan_workouts SET garmin_error = ? WHERE id = ?", (error, workout_id))
+
+    def garmin_template(self, template: str) -> int | None:
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT workout_id FROM garmin_templates WHERE hash = ?", (template,)
+            ).fetchone()
+        return row[0] if row else None
+
+    def set_garmin_template(self, template: str, workout_id: int) -> None:
+        with self.connect() as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO garmin_templates (hash, workout_id) VALUES (?, ?)",
+                (template, workout_id),
+            )
+
+    def garmin_template_used(self, template: str) -> bool:
+        """True while a planned workout's entry or one left on Garmin uses the template."""
+        with self.connect() as conn:
+            kept = conn.execute("SELECT kept FROM garmin_templates WHERE hash = ?", (template,)).fetchone()
+            used = conn.execute(
+                "SELECT 1 FROM plan_workouts WHERE garmin_sent LIKE ? LIMIT 1", (f"{template}@%",)
+            ).fetchone()
+        return bool(used or (kept and kept[0]))
+
+    def keep_garmin_templates(self, templates: Iterable[str]) -> None:
+        with self.connect() as conn:
+            conn.executemany("UPDATE garmin_templates SET kept = 1 WHERE hash = ?", [(t,) for t in templates])
+
+    def delete_garmin_template(self, template: str) -> None:
+        with self.connect() as conn:
+            conn.execute("DELETE FROM garmin_templates WHERE hash = ?", (template,))
+
     def clear_activities(self) -> None:
         with self.connect() as conn:
             conn.execute("DELETE FROM activities")
             conn.execute("DELETE FROM races")
             conn.execute("DELETE FROM goals")
             conn.execute("DELETE FROM plan_workouts")
+            conn.execute("DELETE FROM garmin_templates")
 
     def activity_count(self) -> int:
         with self.connect() as conn:

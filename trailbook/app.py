@@ -12,7 +12,7 @@ from typing import Any
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.openapi.docs import get_swagger_ui_html
@@ -21,7 +21,7 @@ from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__, archive, demo, garmin, sports, stats
+from . import __version__, archive, demo, garmin, garmin_plan, sports, stats
 from .config import Config
 from .db import Database
 from .strava import StravaClient, StravaError
@@ -67,6 +67,7 @@ def create_app(
     syncer = Syncer(db, config.sync_interval, client_factory)
     importer = TrackImporter(db, config.data_dir)
     garmin_sync = garmin.GarminSync(db, config.data_dir, garmin_factory)
+    plan_sender = garmin_plan.PlanSender(db, garmin_sync)
 
     if config.demo and db.get("mode") is None:
         _enter_demo(db)
@@ -80,6 +81,7 @@ def create_app(
         syncer.stop()
         importer.stop()
         garmin_sync.stop()
+        plan_sender.stop()
 
     app = FastAPI(
         title="Trailbook",
@@ -94,7 +96,7 @@ def create_app(
     )
     app.add_middleware(GZipMiddleware, minimum_size=2000)  # the heatmap sends thousands of routes
     app.state.db, app.state.syncer, app.state.config, app.state.importer = db, syncer, config, importer
-    app.state.garmin = garmin_sync
+    app.state.garmin, app.state.plan_sender = garmin_sync, plan_sender
 
     def redirect_uri(request: Request) -> str:
         base = config.public_url or str(request.base_url).rstrip("/")
@@ -133,7 +135,7 @@ def create_app(
             "map": {"tiles": config.map_tiles, "attribution": config.map_attribution},
             "sync": syncer.status(),
             "tracks": importer.status(),
-            "garmin": garmin_sync.status(),
+            "garmin": garmin_sync.status() | {"plan": plan_sender.status()},
         }
 
     class SettingsIn(BaseModel):
@@ -438,13 +440,21 @@ def create_app(
         distance: float | None = Field(default=None, gt=0, lt=1_000_000)  # metres
         duration: int | None = Field(default=None, gt=0, le=7 * 86400)  # seconds
         notes: str = Field(default="", max_length=2000)
+        steps: list[Any] | None = Field(default=None, max_length=100)  # see trailbook/garmin_plan.py
 
     class PlanIn(BaseModel):
         workouts: list[WorkoutIn] = Field(max_length=1000)
         replace: bool = False  # first delete the plan between the first and the last new workout
+        garmin: bool = False  # with replace: also take the deleted workouts off the Garmin calendar
 
     class WorkoutStatus(BaseModel):
         status: str | None  # done, skipped, or None to go by the activities again
+
+    class GarminSend(BaseModel):
+        ids: list[int] | None = Field(default=None, max_length=1000)  # these workouts, or the days below
+        start: str | None = None  # first day, by default today
+        end: str | None = None  # last day, by default the end of the plan
+        again: bool = False  # also send workouts already in the calendar (a fresh entry)
 
     def workout_row(w: WorkoutIn) -> dict[str, Any]:
         if w.kind not in stats.PLAN_KINDS:
@@ -453,7 +463,11 @@ def create_app(
             date.fromisoformat(w.date)
         except ValueError as exc:
             raise HTTPException(422, {"code": "date"}) from exc
-        return w.model_dump() | {"title": w.title.strip(), "notes": w.notes.strip()}
+        try:
+            steps = garmin_plan.check_steps(w.steps, w.kind)
+        except garmin_plan.StepsError as exc:
+            raise HTTPException(422, {"code": "steps", "step": exc.path, "error": exc.code}) from exc
+        return w.model_dump() | {"title": w.title.strip(), "notes": w.notes.strip(), "steps": steps}
 
     def day_param(value: str | None) -> date | None:
         try:
@@ -461,30 +475,51 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(400, "dates must be YYYY-MM-DD") from exc
 
+    def with_garmin(w: dict[str, Any]) -> dict[str, Any]:
+        """A workout for the client: where it stands in the Garmin calendar instead of the ids behind it."""
+        w["garmin"] = plan_sender.garmin_state(w)
+        del w["garmin_schedule"], w["garmin_sent"]
+        return w
+
     @app.get("/api/plan")
     def get_plan(start: str | None = None, end: str | None = None) -> dict[str, Any]:
         """The training plan week by week, with what was done. Default range: last week, four weeks ahead
-        and the whole plan around them."""
+        and the whole plan around them. ``garmin`` of a workout: sent, changed (edited after sending),
+        error or null (not sent)."""
         first, last = day_param(start), day_param(end)
         if first and last and (last < first or (last - first).days > 800):
             raise HTTPException(400, "invalid range")
-        return stats.plan(db, first, last)
+        result = stats.plan(db, first, last)
+        for wk in result["weeks"]:
+            wk["workouts"] = [with_garmin(w) for w in wk["workouts"]]
+        return result
 
     @app.post("/api/plan")
     def add_plan(body: PlanIn) -> dict[str, Any]:
-        """Adds workouts, one or a whole plan; with ``replace`` the days they cover are planned anew."""
+        """Adds workouts, one or a whole plan; with ``replace`` the days they cover are planned anew (and with
+        ``garmin`` the replaced workouts are also taken off the Garmin calendar)."""
         rows = [workout_row(w) for w in body.workouts]
-        return {"ids": db.add_workouts(rows, body.replace)}
+        gone = db.replaced_workouts(rows) if body.replace else []
+        ids = db.add_workouts(rows, body.replace)
+        plan_sender.forget(gone, body.garmin)
+        return {"ids": ids}
 
     @app.delete("/api/plan")
-    def delete_plan(start: str | None = None, end: str | None = None) -> dict[str, int]:
-        """Deletes the plan between two days, by default all of it."""
+    def delete_plan(
+        start: str | None = None, end: str | None = None, from_garmin: bool = Query(False, alias="garmin")
+    ) -> dict[str, int]:
+        """Deletes the plan between two days, by default all of it; with ``garmin`` also from the Garmin
+        calendar (otherwise the entries sent there stay)."""
         first, last = day_param(start), day_param(end)
-        return {"deleted": db.delete_workouts(first and first.isoformat(), last and last.isoformat())}
+        span = (first and first.isoformat(), last and last.isoformat())
+        gone = db.workouts(*span)
+        deleted = db.delete_workouts(*span)
+        plan_sender.forget(gone, from_garmin)
+        return {"deleted": deleted}
 
     @app.put("/api/plan/{workout_id}")
     def edit_workout(workout_id: int, body: WorkoutIn) -> dict[str, bool]:
-        """Changes a planned workout."""
+        """Changes a planned workout (one already sent to Garmin becomes "changed" until sent again)."""
         if not db.update_workout(workout_id, workout_row(body)):
             raise HTTPException(404, "no such workout")
         return {"ok": True}
@@ -499,9 +534,39 @@ def create_app(
         return {"ok": True}
 
     @app.delete("/api/plan/{workout_id}")
-    def delete_workout(workout_id: int) -> dict[str, bool]:
-        """Deletes one planned workout."""
+    def delete_workout(workout_id: int, from_garmin: bool = Query(False, alias="garmin")) -> dict[str, bool]:
+        """Deletes one planned workout; with ``garmin`` also from the Garmin calendar."""
+        w = db.workout(workout_id)
         db.delete_workout(workout_id)
+        plan_sender.forget([w] if w else [], from_garmin)
+        return {"ok": True}
+
+    @app.post("/api/plan/garmin", status_code=202)
+    def send_to_garmin(body: GarminSend) -> dict[str, int]:
+        """Sends workouts to the Garmin calendar in the background (progress in ``/api/status``,
+        ``garmin.plan``): the listed ones, or those from ``start`` (today) to ``end``; past days and rest
+        days are left out of a range, and workouts already sent unchanged unless ``again``."""
+        if body.ids is not None:
+            ids = body.ids
+        else:
+            today = plan_sender.today()
+            first, last = day_param(body.start), day_param(body.end)
+            first_day = max(first.isoformat(), today) if first else today
+            ids = [w["id"] for w in db.workouts(first_day, last and last.isoformat())]
+        try:
+            return {"queued": plan_sender.send(ids, body.again)}
+        except garmin.GarminError as exc:
+            raise garmin_error(exc) from exc
+
+    @app.delete("/api/plan/{workout_id}/garmin", status_code=202)
+    def remove_from_garmin(workout_id: int) -> dict[str, bool]:
+        """Takes a workout off the Garmin calendar; it stays in the plan."""
+        if not db.workout(workout_id):
+            raise HTTPException(404, "no such workout")
+        try:
+            plan_sender.remove(workout_id)
+        except garmin.GarminError as exc:
+            raise garmin_error(exc) from exc
         return {"ok": True}
 
     @app.get("/api/form")

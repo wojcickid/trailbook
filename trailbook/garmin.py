@@ -179,6 +179,22 @@ class GarminClient:
 
         return self._call(go)
 
+    # workouts in the Garmin calendar (garmin_plan)
+
+    def upload_workout(self, workout: dict[str, Any]) -> int:
+        """Adds a workout to the library; returns its id."""
+        return int(self._call(lambda: self._api.upload_workout(workout))["workoutId"])
+
+    def schedule_workout(self, workout_id: int, day: str) -> int:
+        """Puts a library workout on a calendar day; returns the id of that entry."""
+        return int(self._call(lambda: self._api.schedule_workout(workout_id, day))["workoutScheduleId"])
+
+    def unschedule_workout(self, schedule_id: int) -> None:
+        self._call(lambda: self._api.unschedule_workout(schedule_id))
+
+    def delete_workout(self, workout_id: int) -> None:
+        self._call(lambda: self._api.delete_workout(workout_id))
+
     def forget(self) -> None:
         shutil.rmtree(self.token_dir, ignore_errors=True)
 

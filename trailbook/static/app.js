@@ -1665,6 +1665,34 @@ const planDay = (iso, opts = { weekday: "short", day: "numeric", month: "short" 
 const planWhat = (w) => [w.distance ? distance(w.distance, w.distance % 1000 ? 1 : 0) : "", w.duration ? hours(w.duration).replace(/^0 h /, "") + (w.duration < 3600 ? " min" : "") : ""].filter(Boolean).join(" · ");
 const doneDistance = (w) => w.activities.reduce((s, a) => s + a.distance, 0);
 let planOpen = null; // the workout whose details are shown
+let planWorkouts = []; // all workouts shown, to ask about Garmin before deleting them
+
+// workout steps (trailbook/garmin_plan.py) as readable lines
+const stepTime = (s) => (s < 60 ? `${s} s` : s >= 3600 ? hours(s) : s % 60 ? `${mmss(s)} min` : `${s / 60} min`);
+function paceRange([fast, slow]) {
+  const k = units === "imperial" ? KM_PER_MI : 1;
+  return `${mmss(fast * k)}–${mmss(slow * k)} /${units === "imperial" ? "mi" : "km"}`;
+}
+const exerciseName = (id) => { const n = id.split("/")[1].toLowerCase().replace(/_/g, " "); return n[0].toUpperCase() + n.slice(1); };
+function stepText(s) {
+  if (s.exercise) {
+    const each = s.reps ? `${s.reps}×` : stepTime(s.time);
+    return [`${s.sets > 1 ? `${s.sets} × ${s.reps || each}` : each} ${exerciseName(s.exercise)}`,
+      s.weight ? (units === "imperial" ? `${nf(s.weight * 2.20462, 0)} lb` : `${nf(s.weight, 0)} kg`) : "",
+      s.rest ? t("plan.step.rest_after", { time: stepTime(s.rest) }) : "", s.note].filter(Boolean).join(" · ");
+  }
+  return [t(`plan.step.${s.type}`), s.distance ? distance(s.distance, s.distance % 1000 ? 1 : 0) : s.time ? stepTime(s.time) : t("plan.step.lap"),
+    s.hr ? t("plan.step.hr", { from: s.hr[0], to: s.hr[1] }) : "", s.pace ? t("plan.step.pace", { pace: paceRange(s.pace) }) : "", s.note].filter(Boolean).join(" · ");
+}
+const stepsList = (steps) => `<ol class="pw-steps">${steps.map((s) => (s.repeat
+  ? `<li>${esc(t("plan.step.repeat", { n: s.repeat }))}<ol>${s.steps.map((c) => `<li>${esc(stepText(c))}</li>`).join("")}</ol></li>`
+  : `<li>${esc(stepText(s))}</li>`)).join("")}</ol>`;
+// one line per step, so a plan stays readable in the form
+const stepsJson = (steps) => (steps?.length ? `[\n${steps.map((s) => `  ${JSON.stringify(s)}`).join(",\n")}\n]` : "");
+
+const GARMIN_MARK = { sent: "⌚", changed: "⌚!", error: "⌚✗" };
+const onGarmin = () => !!status.garmin?.connected;
+const garminMark = (w) => (onGarmin() && w.garmin ? ` <span class="pw-garmin g-${w.garmin}" title="${esc(t(`plan.garmin.${w.garmin}`))}">${GARMIN_MARK[w.garmin]}</span>` : "");
 
 function workoutRow(w) {
   const done = w.state === "done" && w.activities?.length ? doneDistance(w) : 0;
@@ -1672,7 +1700,7 @@ function workoutRow(w) {
     : ["skipped", "missed", "today"].includes(w.state) ? esc(t(`plan.state.${w.state}`)) : "";
   return `<li class="pw state-${w.state} kind-${w.kind}${w.id === planOpen ? " open" : ""}" data-w="${w.id}">
     <span class="pw-day">${esc(planDay(w.date, { weekday: "short" }))}<small>${esc(planDay(w.date, { day: "numeric", month: "short" }))}</small></span>
-    <span class="main"><div class="name">${KIND_ICON[w.kind]} ${esc(w.title || t(`plan.kind.${w.kind}`))}</div>
+    <span class="main"><div class="name">${KIND_ICON[w.kind]} ${esc(w.title || t(`plan.kind.${w.kind}`))}${garminMark(w)}</div>
       <div class="meta">${[w.time, t(`plan.kind.${w.kind}`), planWhat(w)].filter(Boolean).map(esc).join(" · ")}</div></span>
     <span class="pw-res num">${STATE_MARK[w.state] ? `<i>${STATE_MARK[w.state]}</i> ` : ""}${result}</span></li>
     ${w.id === planOpen ? workoutDetail(w) : ""}`;
@@ -1680,14 +1708,19 @@ function workoutRow(w) {
 
 function workoutDetail(w) {
   const marked = w.status !== null;
+  const garmin = onGarmin() && w.kind !== "rest";
   return `<li class="pw-detail">
     ${w.notes ? `<p class="pw-notes">${esc(w.notes)}</p>` : ""}
+    ${w.steps?.length ? stepsList(w.steps) : ""}
+    ${garmin && w.garmin ? `<p class="muted pw-garmin-state">${GARMIN_MARK[w.garmin]} ${esc(t(`plan.garmin.${w.garmin}`))}${w.garmin === "error" && w.garmin_error ? `: ${esc(w.garmin_error)}` : ""}</p>` : ""}
     ${w.activities?.length ? `<ul class="list">${w.activities.map(activityRow).join("")}</ul>` : ""}
     <div class="pw-buttons">
       ${w.kind !== "rest" && w.state !== "done" ? `<button data-status="done">✓ ${esc(t("plan.mark_done"))}</button>` : ""}
       ${w.kind !== "rest" && !["done", "skipped"].includes(w.state) ? `<button data-status="skipped">${esc(t("plan.mark_skipped"))}</button>` : ""}
       ${marked ? `<button data-status="">${esc(t("plan.mark_clear"))}</button>` : ""}
       <button data-edit>${esc(t("plan.edit"))}</button>
+      ${garmin ? `<button data-garmin-send>⌚ ${esc(t(w.garmin ? "plan.garmin.send_again" : "plan.garmin.send"))}</button>` : ""}
+      ${garmin && w.garmin ? `<button class="link" data-garmin-remove>${esc(t("plan.garmin.remove"))}</button>` : ""}
       <button class="link danger-link" data-delete>${esc(t("plan.delete"))}</button>
     </div></li>`;
 }
@@ -1713,12 +1746,14 @@ async function renderPlan() {
   const view = $("#view");
   const p = await api("GET", "/api/plan");
   const all = p.weeks.flatMap((wk) => wk.workouts);
+  planWorkouts = all;
   const tot = p.totals;
   detailPool = p.weeks.flatMap((wk) => [...wk.workouts.flatMap((w) => w.activities), ...wk.extra]);
   view.innerHTML = `<div class="acts-head"><h1>${esc(t("plan.title"))}</h1>
-      <div class="plan-actions"><button class="primary" id="pAdd">+ ${esc(t("plan.add"))}</button><button id="pImport">${esc(t("plan.import"))}</button></div></div>
+      <div class="plan-actions"><button class="primary" id="pAdd">+ ${esc(t("plan.add"))}</button><button id="pImport">${esc(t("plan.import"))}</button>${onGarmin() && p.range ? `<button id="pGarmin">⌚ ${esc(t("plan.garmin.send_plan"))}</button>` : ""}</div></div>
     <div class="grid" style="max-width:860px">
       ${garminLine()}
+      <div id="gPlanLine">${garminPlanLine()}</div>
       ${p.range ? `<section class="card plan-sum">
         <div class="muted">${esc(planDay(p.range.first, { day: "numeric", month: "short" }))} – ${esc(planDay(p.range.last, { day: "numeric", month: "short", year: "numeric" }))}</div>
         <div class="plan-sum-row"><span>${esc(t("plan.planned_km"))}</span><b class="num">${distance(tot.planned_distance, 0)}</b></div>
@@ -1732,9 +1767,12 @@ async function renderPlan() {
   $("#pAdd").onclick = () => workoutForm();
   bindGarminLine(view);
   $("#pImport").onclick = () => importPlanForm();
+  if ($("#pGarmin")) $("#pGarmin").onclick = () => garminSendForm(p);
   if ($("#pClear")) $("#pClear").onclick = async () => {
     if (!confirm(t("plan.delete_all_confirm"))) return;
-    await api("DELETE", "/api/plan");
+    const fromGarmin = askGarminToo(all);
+    await api("DELETE", `/api/plan${fromGarmin ? "?garmin=true" : ""}`);
+    if (fromGarmin) watchGarminPlan();
     renderPlan();
   };
   const byId = Object.fromEntries(all.map((w) => [w.id, w]));
@@ -1752,15 +1790,115 @@ async function renderPlan() {
     $("[data-edit]", view).onclick = () => workoutForm(open);
     $("[data-delete]", view).onclick = async () => {
       if (!confirm(t("plan.delete_confirm"))) return;
-      await api("DELETE", `/api/plan/${open.id}`);
+      const fromGarmin = askGarminToo([open]);
+      await api("DELETE", `/api/plan/${open.id}${fromGarmin ? "?garmin=true" : ""}`);
+      if (fromGarmin) watchGarminPlan();
       planOpen = null;
       renderPlan();
     };
+    const send = $("[data-garmin-send]", view), remove = $("[data-garmin-remove]", view);
+    if (send) send.onclick = () => garminPlanCall(send, "POST", "/api/plan/garmin", { ids: [open.id], again: true });
+    if (remove) remove.onclick = () => garminPlanCall(remove, "DELETE", `/api/plan/${open.id}/garmin`);
   } else {
     // the current week at the top of the screen, past weeks above it a scroll away
     const current = $(".plan-week.current", view);
     if (current && p.weeks[0] && !p.weeks[0].current) current.scrollIntoView({ block: "start" });
   }
+}
+
+// ---------- training plan → Garmin calendar ----------
+
+// deleting workouts already sent: take them off the Garmin calendar too? (OK = yes)
+const askGarminToo = (workouts) => onGarmin() && workouts.some((w) => w.garmin) && confirm(t("plan.garmin.delete_too"));
+
+function garminPlanLine() {
+  const g = status.garmin?.plan;
+  if (!onGarmin() || !g || (!g.running && (!g.finished || Date.now() / 1000 - g.finished > 600))) return "";
+  if (g.running) return `<div class="sources-line">⌚ ${esc(t("plan.garmin.progress", { done: g.done, total: g.total }))}</div>`;
+  const parts = [g.sent && t("plan.garmin.result_sent", { n: g.sent }), g.removed && t("plan.garmin.result_removed", { n: g.removed }),
+    g.failed && t("plan.garmin.result_failed", { n: g.failed })].filter(Boolean);
+  const error = g.error ? t(`garmin.error.${g.error_code || "error"}`, { error: g.error }) : "";
+  return `<div class="sources-line${g.error || g.failed ? " bad-text" : ""}">⌚ ${esc([parts.join(", ") || t("plan.garmin.result_none"), error].filter(Boolean).join(" · "))}</div>`;
+}
+
+let garminWatch = null;
+// follows a run in the background: progress in the plan, the plan again when it is done
+function watchGarminPlan() {
+  if (garminWatch) return;
+  garminWatch = setInterval(async () => {
+    try { status = await api("GET", "/api/status"); } catch { return; }
+    const line = $("#gPlanLine");
+    if (line) line.innerHTML = garminPlanLine();
+    if (!status.garmin?.plan?.running) {
+      clearInterval(garminWatch);
+      garminWatch = null;
+      if (location.hash === "#plan") renderPlan();
+    }
+  }, 1500);
+}
+
+async function garminPlanCall(button, method, url, body) {
+  button.disabled = true;
+  try {
+    await api(method, url, body);
+    status.garmin.plan = { ...status.garmin.plan, running: true, done: 0, total: 1 };
+    $("#gPlanLine").innerHTML = garminPlanLine();
+    watchGarminPlan();
+  } catch (err) {
+    button.disabled = false;
+    const d = err.body?.detail;
+    alert(t(`garmin.error.${d?.code || "error"}`, { error: d?.detail || err.message }));
+  }
+}
+
+function garminSendForm(p) {
+  const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const today = new Date(`${p.today}T12:00`);
+  const sunday = new Date(today); sunday.setDate(today.getDate() + ((7 - today.getDay()) % 7));
+  const fourWeeks = new Date(sunday); fourWeeks.setDate(sunday.getDate() + 21);
+  const last = p.range.last < p.today ? p.today : p.range.last;
+  const dlg = document.createElement("dialog");
+  dlg.className = "manual-dialog";
+  dlg.innerHTML = `<form method="dialog" novalidate>
+    <h2>${esc(t("plan.garmin.send_title"))}</h2>
+    <p class="muted" style="font-size:14px;margin-top:0">${esc(t("plan.garmin.send_hint"))}</p>
+    <div class="row2">
+      <div><label for="gFrom">${esc(t("plan.garmin.from"))}</label><input id="gFrom" type="date" min="${p.today}" value="${p.today}"></div>
+      <div><label for="gTo">${esc(t("plan.garmin.to"))}</label><input id="gTo" type="date" min="${p.today}" value="${last}"></div>
+    </div>
+    <div class="pw-buttons" style="margin-top:8px">
+      <button type="button" class="link" data-to="${iso(sunday)}">${esc(t("plan.garmin.this_week"))}</button>
+      <button type="button" class="link" data-to="${iso(fourWeeks)}">${esc(t("plan.garmin.four_weeks"))}</button>
+      <button type="button" class="link" data-to="${last}">${esc(t("plan.garmin.to_end"))}</button>
+    </div>
+    <label class="goal-dash" style="margin-top:10px"><input type="checkbox" id="gAgain"> ${esc(t("plan.garmin.again"))}</label>
+    <div class="msg" id="gMsg" role="alert"></div>
+    <div class="dialog-buttons"><button type="button" id="gCancel">${esc(t("manual.cancel"))}</button><button class="primary" id="gSend">⌚ ${esc(t("plan.garmin.send_button"))}</button></div>
+  </form>`;
+  document.body.append(dlg);
+  dlg.querySelectorAll("[data-to]").forEach((b) => (b.onclick = () => { $("#gFrom", dlg).value = p.today; $("#gTo", dlg).value = b.dataset.to; }));
+  ["#gFrom", "#gTo"].forEach((sel) => ($(sel, dlg).onclick = (e) => { try { e.target.showPicker(); } catch { /* not supported */ } }));
+  dlg.addEventListener("close", () => dlg.remove());
+  $("#gCancel", dlg).onclick = () => dlg.close();
+  dlg.showModal();
+  $("form", dlg).onsubmit = async (e) => {
+    e.preventDefault();
+    const msg = $("#gMsg", dlg);
+    $("#gSend", dlg).disabled = true;
+    try {
+      const r = await api("POST", "/api/plan/garmin", { start: $("#gFrom", dlg).value || null, end: $("#gTo", dlg).value || null, again: $("#gAgain", dlg).checked });
+      if (!r.queued) { msg.textContent = t("plan.garmin.nothing"); $("#gSend", dlg).disabled = false; return; }
+      dlg.close();
+      status.garmin.plan = { ...status.garmin.plan, running: true, done: 0, total: r.queued };
+      $("#gPlanLine").innerHTML = garminPlanLine();
+      watchGarminPlan();
+    } catch (err) {
+      $("#gSend", dlg).disabled = false;
+      const d = err.body?.detail;
+      msg.classList.add("bad");
+      msg.textContent = t(`garmin.error.${d?.code || "error"}`, { error: d?.detail || err.message });
+    }
+  };
 }
 
 function workoutForm(w = null) {
@@ -1782,6 +1920,10 @@ function workoutForm(w = null) {
       <div><label for="wDur">${esc(t("plan.duration"))}</label><input id="wDur" inputmode="numeric" autocomplete="off" placeholder="${esc(t("manual.duration_hint"))}" value="${w?.duration ? duration(w.duration) : ""}"></div>
     </div>
     <label for="wNotes">${esc(t("plan.notes"))}</label><textarea id="wNotes" rows="3" maxlength="2000">${esc(w?.notes || "")}</textarea>
+    <details class="pw-advanced"${w?.steps?.length ? " open" : ""}><summary>${esc(t("plan.advanced"))}</summary>
+      <label for="wSteps">${esc(t("plan.steps"))}</label><textarea id="wSteps" rows="6" spellcheck="false" placeholder='[{"type": "warmup", "time": 900}, {"type": "interval", "distance": 5000, "hr": [90, 140]}]'>${esc(stepsJson(w?.steps))}</textarea>
+      <p class="muted pw-hint">${esc(t("plan.steps_hint"))}</p>
+    </details>
     <div class="msg bad" id="wMsg" role="alert"></div>
     <div class="dialog-buttons"><button type="button" id="wCancel">${esc(t("manual.cancel"))}</button><button class="primary" id="wSave">${esc(t("manual.save"))}</button></div>
   </form>`;
@@ -1793,6 +1935,9 @@ function workoutForm(w = null) {
   refresh();
   ["#wDate", "#wTime"].forEach((sel) => ($(sel, dlg).onclick = (e) => { try { e.target.showPicker(); } catch { /* not supported */ } }));
   dur.oninput = () => { const v = dur.value.replace(/[;,]/g, ":"); if (v !== dur.value) dur.value = v; };
+  const stepsBox = $("#wSteps", dlg);
+  const readSteps = () => { const text = stepsBox.value.trim(); return text ? JSON.parse(text) : null; };
+  stepsBox.oninput = () => { try { readSteps(); $("#wMsg", dlg).textContent = ""; } catch { $("#wMsg", dlg).textContent = t("plan.error.steps_json"); } };
   dlg.addEventListener("close", () => dlg.remove());
   $("#wCancel", dlg).onclick = () => dlg.close();
   dlg.showModal();
@@ -1803,19 +1948,22 @@ function workoutForm(w = null) {
     if (!$("#wDate", dlg).value) { msg.textContent = t("plan.error.date"); return; }
     if (dist !== null && !(dist > 0)) { msg.textContent = t("manual.error.distance"); return; }
     if (dur.value.trim() && !seconds) { msg.textContent = t("manual.error.duration"); return; }
+    let steps;
+    try { steps = readSteps(); } catch { msg.textContent = t("plan.error.steps_json"); return; }
     const body = {
       date: $("#wDate", dlg).value, time: $("#wTime", dlg).value || null, kind: kind.value,
       title: title.value.trim() || title.placeholder, distance: dist ? dist * 1000 * (units === "imperial" ? KM_PER_MI : 1) : null,
-      duration: seconds, notes: $("#wNotes", dlg).value,
+      duration: seconds, notes: $("#wNotes", dlg).value, steps,
     };
     $("#wSave", dlg).disabled = true;
     try {
       if (w) await api("PUT", `/api/plan/${w.id}`, body); else await api("POST", "/api/plan", { workouts: [body] });
       dlg.close();
       if (location.hash === "#plan") renderPlan(); else location.hash = "#plan";
-    } catch {
+    } catch (err) {
       $("#wSave", dlg).disabled = false;
-      msg.textContent = t("plan.error.generic");
+      const d = err.body?.detail;
+      msg.textContent = d?.code === "steps" ? t("plan.error.steps", { step: d.step, error: d.error }) : t("plan.error.generic");
     }
   };
 }
@@ -1832,7 +1980,7 @@ function readPlanJson(text) {
     return {
       date: w.date, time: w.time || null, kind, title: String(w.title || t(`plan.kind.${kind}`)).slice(0, 120),
       distance: w.distance ?? (w.km ? w.km * 1000 : null), duration: w.duration ?? (w.minutes ? Math.round(w.minutes * 60) : null),
-      notes: String(w.notes || "").slice(0, 2000),
+      notes: String(w.notes || "").slice(0, 2000), steps: w.steps ?? null,
     };
   });
 }
@@ -1861,9 +2009,12 @@ function importPlanForm() {
     e.preventDefault();
     let workouts;
     try { workouts = readPlanJson($("#iText", dlg).value); } catch (err) { $("#iMsg", dlg).textContent = t("plan.import_error", { detail: err.message }); return; }
+    const replace = $("#iReplace", dlg).checked, days = workouts.map((w) => w.date).sort();
+    const fromGarmin = replace && askGarminToo(planWorkouts.filter((w) => w.date >= days[0] && w.date <= days[days.length - 1]));
     try {
-      await api("POST", "/api/plan", { workouts, replace: $("#iReplace", dlg).checked });
+      await api("POST", "/api/plan", { workouts, replace, garmin: fromGarmin });
       dlg.close();
+      if (fromGarmin) watchGarminPlan();
       renderPlan();
     } catch (err) {
       $("#iMsg", dlg).textContent = t("plan.import_error", { detail: JSON.stringify(err.body?.detail ?? err.message).slice(0, 200) });
