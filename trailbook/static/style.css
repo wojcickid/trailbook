@@ -213,6 +213,8 @@ svg.bars { width: 100%; height: auto; display: block; }
 svg.bars rect { fill: var(--accent); }
 svg.bars rect.now { fill: var(--accent); opacity: .55; }
 svg.bars text { fill: var(--muted); font-size: 10px; }
+svg.bars text.val { fill: var(--text); font-size: 10px; }
+svg.bars text.val.top { font-weight: 700; }
 svg.bars rect.hit { fill: transparent; cursor: pointer; }
 svg.bars rect.hit:hover { fill: color-mix(in srgb, var(--accent) 10%, transparent); }
 

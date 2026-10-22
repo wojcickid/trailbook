@@ -1055,13 +1055,16 @@ function bindChartLinks(root) {
 }
 
 // drawn at the real width of its card, so the labels keep their size on phones and wide screens;
-// ``links`` (optional) gives a target per bar
-function bars(values, labels, highlight, fmt, width, links = []) {
+// ``links`` (optional) gives a target per bar; ``short`` writes the value above each bar (without a unit,
+// which the chart's title gives, so it fits over a narrow bar on a phone)
+const shortHours = (v) => nf(v, v < 1 ? 1 : 0);
+function bars(values, labels, highlight, fmt, width, links = [], short = null) {
   const W = Math.max(values.length * 24, Math.round(width)), H = 150, B = 20, max = Math.max(1, ...values), bw = W / values.length;
   return `<svg class="bars" viewBox="0 0 ${W} ${H}" role="img">${values.map((v, i) => {
     const h = ((H - B - 14) * v) / max, x = i * bw + 5, y = H - B - h, w = bw - 10;
     return `<rect class="${i === highlight ? "" : "now"}" x="${x}" y="${y}" width="${w}" height="${Math.max(h, v ? 2 : 0)}" rx="3"><title>${esc(labels[i])}: ${esc(fmt(v))}</title></rect>` +
       `<text x="${x + w / 2}" y="${H - 5}" text-anchor="middle">${esc(labels[i])}</text>` +
+      (short && v ? `<text class="val${i === highlight ? " top" : ""}" x="${x + w / 2}" y="${y - 4}" text-anchor="middle">${esc(short(v))}</text>` : "") +
       hitArea(links[i], i * bw, bw, H, `${labels[i]}: ${fmt(v)}`);
   }).join("")}</svg>`;
 }
@@ -1143,11 +1146,11 @@ async function renderYear() {
   if (T.count) {
     $("#ymonths").innerHTML = all
       ? bars(y.per_year.map((x) => x.moving_time / 3600), y.per_year.map((x) => (y.per_year.length > 8 ? `’${String(x.year).slice(2)}` : String(x.year))),
-        y.per_year.indexOf(bestYear), (v) => `${nf(v, 0)} h`, $("#ymonths").clientWidth, y.per_year.map((x) => yearHash(x.year)))
+        y.per_year.indexOf(bestYear), (v) => `${nf(v, 0)} h`, $("#ymonths").clientWidth, y.per_year.map((x) => yearHash(x.year)), shortHours)
       : bars(y.months.map((m) => m.moving_time / 3600), monthNames, bestMonth, (v) => `${nf(v, 1)} h`, $("#ymonths").clientWidth,
-        y.months.map((_, m) => (`${y.year}-${String(m + 1).padStart(2, "0")}-01` <= y.upto ? `#period/month/${y.group}/${y.year}-${String(m + 1).padStart(2, "0")}-01` : null)));
+        y.months.map((_, m) => (`${y.year}-${String(m + 1).padStart(2, "0")}-01` <= y.upto ? `#period/month/${y.group}/${y.year}-${String(m + 1).padStart(2, "0")}-01` : null)), shortHours);
     bindChartLinks($("#ymonths"));
-    $("#ydays").innerHTML = bars(y.weekdays, dayNames, favDay, (v) => String(v), $("#ydays").clientWidth);
+    $("#ydays").innerHTML = bars(y.weekdays, dayNames, favDay, (v) => String(v), $("#ydays").clientWidth, [], String);
   }
   const go = async (yr, dir = 0) => {
     reviewYear = yr; history.replaceState(null, "", yearHash(yr));
