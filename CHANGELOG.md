@@ -6,6 +6,25 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-10-22
+
+### Added
+- Training plan → Garmin Connect calendar (experimental, with Garmin connected): "Send to Garmin" sends the
+  workouts of a range of days (from today; past and rest days left out, workouts already sent and unchanged
+  too unless asked), and each workout can be sent again or removed from Garmin. Sending runs in the
+  background with progress in the Plan tab and stops when Garmin starts refusing requests. Workouts with
+  the same content share one workout in the Garmin library, which is deleted once nothing uses it. A mark
+  in the plan shows workouts on Garmin, changed after sending or failed; deleting or replacing workouts
+  that were sent asks whether to remove them from Garmin too.
+- Workout steps (`steps`): warm-up, intervals, recovery, rest, cool-down, repeats, heart rate or pace
+  targets, and strength exercises from Garmin's catalog with sets, reps or time, rest and weight. Shown
+  in the workout's details, edited as JSON in the workout form ("Advanced") and accepted by the plan
+  import. Without steps a workout goes to Garmin as one step over its distance or time.
+- API: `POST /api/plan/garmin`, `DELETE /api/plan/{id}/garmin`, `garmin=true` on `DELETE /api/plan`,
+  `DELETE /api/plan/{id}` and (as `"garmin": true`) on `POST /api/plan` with `replace`; `garmin` and
+  `steps` on plan workouts; `garmin.plan` in `/api/status`. Database schema 6.
+- The version number next to "Powered by Strava" in the sidebar.
+
 ## [0.12.0] - 2026-10-17
 
 ### Added
@@ -254,7 +273,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - Demo mode with generated, made-up activities.
 - Docker image and Compose file.
 
-[Unreleased]: https://github.com/wojcickid/trailbook/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/wojcickid/trailbook/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/wojcickid/trailbook/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/wojcickid/trailbook/compare/v0.11.1...v0.12.0
 [0.11.1]: https://github.com/wojcickid/trailbook/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/wojcickid/trailbook/compare/v0.10.0...v0.11.0
