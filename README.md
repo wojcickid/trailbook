@@ -29,7 +29,8 @@ No accounts, no cloud, no tracking.
   that week.
 - **Year in review**: totals with the comparison to the previous year, active days and the longest streak,
   sports, the most active month and weekday, time of day, the longest and highest activities, the best
-  results on race distances (personal bests marked) and the calendar of the year.
+  results on race distances (personal bests marked) and the calendar of the year – for all sports or one
+  sport group (then the sports card splits it into sport types, e.g. walks and hikes).
 - **Activities**: a list on phones; a sortable table with a detail panel on wide screens.
 - **Training plan**: workouts planned on days – easy, long, hard, race, strength, cross-training or rest,
   with a time, distance or duration and notes – shown week by week against what you did: runs on the day

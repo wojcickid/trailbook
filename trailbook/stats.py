@@ -507,19 +507,24 @@ EVEREST_M = 8848.86
 EARTH_KM = 40075
 
 
-def year_review(db: Database, year: int | None, today: date | None = None) -> dict[str, Any]:
-    """Everything about one year – or, with ``year=None``, the whole history – all sports together:
-    totals, sports, rhythm, highlights and best results."""
+def year_review(
+    db: Database, year: int | None, today: date | None = None, group: str = sports.ALL
+) -> dict[str, Any]:
+    """Everything about one year – or, with ``year=None``, the whole history – for all sports together or
+    one sport group: totals, sports, rhythm, highlights and best results."""
     today = today or date.today()
+    where, params = sports.sql_filter(group)
     if year is None:
         with db.connect() as conn:
-            first = conn.execute("SELECT MIN(start_date_local) FROM activities").fetchone()[0]
+            first = conn.execute(
+                f"SELECT MIN(start_date_local) FROM activities WHERE {where}", params
+            ).fetchone()[0]
         start, end = (date.fromisoformat(first[:10]) if first else today), today
     else:
         start, end = date(year, 1, 1), date(year, 12, 31)
     upto = min(end, today)
     with db.connect() as conn:
-        rows = [
+        every = [
             _with_group(dict(r))
             for r in conn.execute(
                 "SELECT id, name, sport_type, start_date_local, distance, moving_time, elapsed_time, "
@@ -528,6 +533,7 @@ def year_review(db: Database, year: int | None, today: date | None = None) -> di
                 (start.isoformat(), (upto + timedelta(days=1)).isoformat()),  # a running year: up to today
             )
         ]
+        rows = [a for a in every if group == sports.ALL or a["group"] == group]
         years = [
             int(r[0])
             for r in conn.execute(
@@ -544,6 +550,16 @@ def year_review(db: Database, year: int | None, today: date | None = None) -> di
         }
 
     by_group = {g: totals([a for a in rows if a["group"] == g]) for g in sports.GROUPS}
+    # within one group the sports card shows its sport types instead (run, trail run, …)
+    by_sport = (
+        {}
+        if group == sports.ALL
+        else {
+            t: totals(items)
+            for t in sorted({a["sport_type"] for a in rows})
+            if (items := [a for a in rows if a["sport_type"] == t])
+        }
+    )
     days = sorted({a["start_date_local"][:10] for a in rows})
     streak = best_streak = 0
     previous_day: date | None = None
@@ -578,7 +594,7 @@ def year_review(db: Database, year: int | None, today: date | None = None) -> di
     moving = [a for a in rows if a["distance"]]
     # best result of the year on each record distance, marked when it is also the all-time best
     year_records = []
-    for rec in records(db, today):
+    for rec in records(db, today) if group in (sports.ALL, "run") else []:  # records are running ones
         best_this_year = (
             rec["best"]
             if year is None
@@ -604,12 +620,14 @@ def year_review(db: Database, year: int | None, today: date | None = None) -> di
                 "SELECT COUNT(*) AS count, COALESCE(SUM(distance), 0) AS distance, "
                 "COALESCE(SUM(moving_time), 0) AS moving_time, "
                 "COALESCE(SUM(elevation_gain), 0) AS elevation_gain "
-                "FROM activities WHERE start_date_local >= ? AND start_date_local < ?",
-                (date(year - 1, 1, 1).isoformat(), (prev_upto + timedelta(days=1)).isoformat()),
+                f"FROM activities WHERE {where} AND start_date_local >= ? AND start_date_local < ?",
+                (*params, date(year - 1, 1, 1).isoformat(), (prev_upto + timedelta(days=1)).isoformat()),
             ).fetchone()
         )
     return {
         "year": year,
+        "group": group,
+        "groups": {g: sum(1 for a in every if a["group"] == g) for g in sports.GROUPS},  # for the chips
         "years": years,
         "start": start.isoformat(),
         "running": year is not None and upto < end,
@@ -622,6 +640,7 @@ def year_review(db: Database, year: int | None, today: date | None = None) -> di
         "days_in_period": (upto - start).days + 1,
         "best_streak": best_streak,
         "by_group": {g: v for g, v in by_group.items() if v["count"]},
+        "by_sport": by_sport,
         "months": months,
         "per_year": per_year,
         "weekdays": weekdays,

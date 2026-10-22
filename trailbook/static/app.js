@@ -139,7 +139,10 @@ async function boot() {
 function route(notice) {
   const [view, ...rest] = (location.hash || "#dashboard").slice(1).split("/");
   if (view === "period") readPeriodHash(rest);
-  if (view === "year") reviewYear = rest[0] === "all" ? "all" : /^\d{4}$/.test(rest[0] || "") ? +rest[0] : new Date().getFullYear();
+  if (view === "year") {
+    reviewYear = rest[0] === "all" ? "all" : /^\d{4}$/.test(rest[0] || "") ? +rest[0] : new Date().getFullYear();
+    reviewGroup = [...GROUP_ORDER, "all"].includes(rest[1]) ? rest[1] : "all";
+  }
   document.querySelectorAll(".nav a").forEach((a) => a.classList.toggle("on", a.dataset.view === (["period", "year"].includes(view) ? "dashboard" : ["races", "form", "goals"].includes(view) ? "records" : view)));
   renderBanner(notice);
   ({ dashboard: renderDashboard, activities: renderActivities, settings: renderSettings, period: renderPeriod, records: renderRecords, map: renderMap, year: renderYear,
@@ -1039,6 +1042,10 @@ async function renderCalendarCard(group) {
 // ---------- year in review ----------
 
 let reviewYear = new Date().getFullYear();
+let reviewGroup = "all"; // all sports, or one group
+const yearHash = (yr, group = reviewGroup) => `#year/${yr}${group === "all" ? "" : `/${group}`}`;
+// a sport type's name, also for types without a translation ("VirtualRun" → "Virtual Run")
+const typeName = (type) => (strings[`sport.${type}`] ? sportLabel(type) : type.replace(/([a-z])([A-Z])/g, "$1 $2"));
 
 // A transparent target over a whole chart column, so that even an empty or tiny bar can be clicked.
 const hitArea = (href, x, w, h, title) => (href
@@ -1061,7 +1068,7 @@ function bars(values, labels, highlight, fmt, width, links = []) {
 
 async function renderYear() {
   const view = $("#view");
-  const y = await api("GET", `/api/year/${reviewYear}`);
+  const y = await api("GET", `/api/year/${reviewYear}?group=${reviewGroup}`);
   detailPool = [y.longest, y.longest_time, y.highest, ...y.records.map((r) => r.run)].filter(Boolean);
   const T = y.total, P = y.previous, all = y.year === null;
   const prevLabel = `${y.running ? "YTD " : ""}${t("cmp.vs")} ${y.year - 1}`;
@@ -1079,7 +1086,11 @@ async function renderYear() {
   const bestMonth = y.months.reduce((m, x, i, all) => (x.moving_time > all[m].moving_time ? i : m), 0);
   const favDay = y.weekdays.indexOf(Math.max(...y.weekdays));
   const partsTotal = Object.values(y.parts_of_day).reduce((a, b) => a + b, 0) || 1;
-  const groupMax = Math.max(1, ...Object.values(y.by_group).map((g) => g.moving_time));
+  const one = y.group !== "all";
+  // all sports: one row per group; one group: one row per sport type in it
+  const sportRows = one ? Object.entries(y.by_sport).sort((a, b) => b[1].moving_time - a[1].moving_time).map(([type, v]) => ({ v, ico: icon(type), name: typeName(type), group: y.group }))
+    : GROUP_ORDER.filter((g) => y.by_group[g]).map((g) => ({ v: y.by_group[g], ico: GROUP_ICON[g], name: t(`group.${g}`), group: g }));
+  const groupMax = Math.max(1, ...sportRows.map((r) => r.v.moving_time));
   const hl = (key, a, value) => (a ? `<button class="card hl" data-id="${a.id}"><div class="lbl">${esc(t(`year.${key}`))}</div>
     <div class="val num">${value}</div><div class="sub">${icon(a.sport_type)} ${esc(a.name)} · ${esc(date(a.start_date_local))}</div></button>` : "");
   const title = all ? `${t("year.all_title")} · ${t("period.since", { date: date(y.start) })}`
@@ -1092,6 +1103,7 @@ async function renderYear() {
       <button class="arrow" id="newerY" ${newer ? "" : "disabled"} aria-label="${newer || ""}">›</button>
     </div>
     ${periodChips}
+    ${groupChips(y.groups, y.group)}
     ${!T.count ? `<div class="card muted">${esc(t("year.empty", { year: y.year }))}</div>` : `
     <div class="grid">
       <div class="kpis six">
@@ -1103,10 +1115,9 @@ async function renderYear() {
         ${tile(t("year.streak"), esc(t("year.streak_days", { n: y.best_streak })))}
       </div>
       <section class="card"><h2>${esc(t("year.sports"))}</h2>
-        <div class="sports">${GROUP_ORDER.filter((g) => y.by_group[g]).map((g) => {
-          const v = y.by_group[g];
+        <div class="sports">${sportRows.map(({ v, ico, name, group: g }) => {
           const main = ["other"].includes(g) || !v.distance ? hours(v.moving_time) : `${distanceOf(v.distance, g, 0)} · ${hours(v.moving_time)}`;
-          return `<div class="sport"><span class="ico" aria-hidden="true">${GROUP_ICON[g]}</span><span class="nm">${esc(t(`group.${g}`))}<small>${esc(t(`count.${g}`, { n: v.count }))}</small></span>
+          return `<div class="sport"><span class="ico" aria-hidden="true">${ico}</span><span class="nm">${esc(name)}<small>${esc(t(`count.${g}`, { n: v.count }))}</small></span>
             <span class="v num">${main}</span><span class="bar"><i style="width:${(100 * v.moving_time) / groupMax}%"></i></span></div>`;
         }).join("")}</div></section>
       <div class="grid dash">
@@ -1132,14 +1143,14 @@ async function renderYear() {
   if (T.count) {
     $("#ymonths").innerHTML = all
       ? bars(y.per_year.map((x) => x.moving_time / 3600), y.per_year.map((x) => (y.per_year.length > 8 ? `’${String(x.year).slice(2)}` : String(x.year))),
-        y.per_year.indexOf(bestYear), (v) => `${nf(v, 0)} h`, $("#ymonths").clientWidth, y.per_year.map((x) => `#year/${x.year}`))
+        y.per_year.indexOf(bestYear), (v) => `${nf(v, 0)} h`, $("#ymonths").clientWidth, y.per_year.map((x) => yearHash(x.year)))
       : bars(y.months.map((m) => m.moving_time / 3600), monthNames, bestMonth, (v) => `${nf(v, 1)} h`, $("#ymonths").clientWidth,
-        y.months.map((_, m) => (`${y.year}-${String(m + 1).padStart(2, "0")}-01` <= y.upto ? `#period/month/all/${y.year}-${String(m + 1).padStart(2, "0")}-01` : null)));
+        y.months.map((_, m) => (`${y.year}-${String(m + 1).padStart(2, "0")}-01` <= y.upto ? `#period/month/${y.group}/${y.year}-${String(m + 1).padStart(2, "0")}-01` : null)));
     bindChartLinks($("#ymonths"));
     $("#ydays").innerHTML = bars(y.weekdays, dayNames, favDay, (v) => String(v), $("#ydays").clientWidth);
   }
   const go = async (yr, dir = 0) => {
-    reviewYear = yr; history.replaceState(null, "", `#year/${yr}`);
+    reviewYear = yr; history.replaceState(null, "", yearHash(yr));
     await renderYear();
     if (dir) $("#view .grid")?.classList.add(dir > 0 ? "in-right" : "in-left");
   };
@@ -1151,11 +1162,12 @@ async function renderYear() {
     const restore = keepChipScroll();
     go(b.dataset.year === "all" ? "all" : +b.dataset.year).then(restore);
   }));
+  view.querySelectorAll("[data-group]").forEach((b) => (b.onclick = () => { reviewGroup = b.dataset.group; go(reviewYear); }));
   revealChip();
   if (T.count && !all) {
-    const cal = await api("GET", `/api/calendar?group=all&start=${y.year}-01-01&end=${y.upto}`);
+    const cal = await api("GET", `/api/calendar?group=${y.group}&start=${y.year}-01-01&end=${y.upto}`);
     const box = $("#ycal");
-    if (box) { box.innerHTML = calendarSvg(cal, `${y.year}-01-01`, `${y.year}-12-31`, box.clientWidth); bindCalendar(box, "all"); }
+    if (box) { box.innerHTML = calendarSvg(cal, `${y.year}-01-01`, `${y.year}-12-31`, box.clientWidth); bindCalendar(box, y.group); }
   }
 }
 
@@ -2152,8 +2164,8 @@ async function renderPeriod() {
       <h1>${esc(periodTitle(p))}</h1>
       <button class="arrow" id="nextP" ${p.next_anchor ? "" : "disabled"} aria-label="${esc(t("period.next"))}">›</button>
     </div>
-    ${p.kind === "year" ? `<a class="year-link" href="#year/${p.start.slice(0, 4)}">✨ ${esc(t("year.link"))} ${p.start.slice(0, 4)} →</a>` : ""}
-    ${p.kind === "all" ? `<a class="year-link" href="#year/all">✨ ${esc(t("year.all_title"))} →</a>` : ""}
+    ${p.kind === "year" ? `<a class="year-link" href="${yearHash(p.start.slice(0, 4), p.group)}">✨ ${esc(t("year.link"))} ${p.start.slice(0, 4)} →</a>` : ""}
+    ${p.kind === "all" ? `<a class="year-link" href="${yearHash("all", p.group)}">✨ ${esc(t("year.all_title"))} →</a>` : ""}
     ${groupChips(p.groups, p.group)}
     <div class="grid">
       <section class="card">

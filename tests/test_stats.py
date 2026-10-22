@@ -330,6 +330,16 @@ def test_year_review(tmp_path):
     assert all(r["personal_best"] for r in everything["records"]) and everything["records"][0]["count"] == 2
     running = stats.year_review(db, 2025, today=date(2025, 3, 2))  # still running: to the same day
     assert running["running"] and running["total"]["count"] == 2 and running["days_in_period"] == 61
+    walks = stats.year_review(db, 2025, today=date(2026, 1, 10), group="walk")  # one sport group
+    assert walks["group"] == "walk" and walks["total"]["count"] == 1 and walks["previous"]["count"] == 0
+    assert walks["groups"] == {"run": 3, "walk": 1, "ride": 0, "swim": 0, "other": 1}
+    assert walks["by_sport"] == {
+        "Walk": {"count": 1, "distance": 4000, "moving_time": 3000, "elevation_gain": 50}
+    }
+    assert walks["records"] == [] and walks["longest"]["id"] == 4 and walks["active_days"] == 1
+    runs = stats.year_review(db, None, today=date(2026, 1, 10), group="run")
+    assert runs["total"]["count"] == 4 and runs["records"] and set(runs["by_sport"]) == {"Run"}
+    assert stats.year_review(db, 2025, today=date(2026, 1, 10))["by_sport"] == {}
 
 
 def _run(i, day, meters, seconds, hr=None, sport="Run"):

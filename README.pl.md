@@ -29,7 +29,8 @@ Bez kont, bez chmury, bez śledzenia.
   kliknięcie otwiera ten tydzień.
 - **Rok w liczbach**: sumy z porównaniem do poprzedniego roku, dni aktywne i najdłuższa seria, sporty,
   najaktywniejszy miesiąc i dzień tygodnia, pora dnia, najdłuższe i najwyższe aktywności, najlepsze wyniki
-  na dystansach (z oznaczeniem rekordów życiowych) i kalendarz roku.
+  na dystansach (z oznaczeniem rekordów życiowych) i kalendarz roku – dla wszystkich sportów albo jednej
+  grupy (wtedy karta sportów dzieli ją na rodzaje, np. spacery i wędrówki).
 - **Aktywności**: lista na telefonie; na szerokim ekranie tabela z sortowaniem i panelem szczegółów.
 - **Plan treningowy**: treningi zaplanowane na dni – spokojny, długi, akcent, start, siła, inny sport albo
   wolne, z godziną, dystansem lub czasem i opisem – tydzień po tygodniu na tle tego, co zrobione: bieg

@@ -339,13 +339,15 @@ def create_app(
         return stats.calendar(db, group, first, last)
 
     @app.get("/api/year/{year}")
-    def get_year(year: str) -> dict[str, Any]:
-        """A calendar year (e.g. 2025) or ``all`` for the whole history."""
+    def get_year(year: str, group: str = sports.ALL) -> dict[str, Any]:
+        """A calendar year (e.g. 2025) or ``all`` for the whole history, for all sports or one group."""
+        if group not in sports.NAMES:
+            raise HTTPException(400, "unknown group")
         if year == "all":
-            return stats.year_review(db, None)
+            return stats.year_review(db, None, group=group)
         if not year.isdigit() or not 1970 <= int(year) <= date.today().year:
             raise HTTPException(404, "no such year")
-        return stats.year_review(db, int(year))
+        return stats.year_review(db, int(year), group=group)
 
     class RaceIn(BaseModel):
         name: str = Field(default="", max_length=120)

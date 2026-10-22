@@ -242,6 +242,8 @@ def test_calendar_and_year_endpoints(client):
     assert client.get(f"/api/year/{year + 1}").status_code == 404
     assert client.get("/api/year/all").json()["year"] is None
     assert client.get("/api/year/nonsense").status_code == 404
+    assert client.get(f"/api/year/{year}?group=run").json()["group"] == "run"
+    assert client.get(f"/api/year/{year}?group=nonsense").status_code == 400
 
 
 def test_races_and_form_endpoints(client):
