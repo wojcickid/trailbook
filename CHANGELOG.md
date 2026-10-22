@@ -6,6 +6,12 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.14.1] - 2026-10-23
+
+### Changed
+- Year in review: the charts of months (years) and weekdays show each bar's value above it – hours and
+  activities, the top one in bold; the time charts' titles give the unit (h).
+
 ## [0.14.0] - 2026-10-23
 
 ### Added
@@ -283,7 +289,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - Demo mode with generated, made-up activities.
 - Docker image and Compose file.
 
-[Unreleased]: https://github.com/wojcickid/trailbook/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/wojcickid/trailbook/compare/v0.14.1...HEAD
+[0.14.1]: https://github.com/wojcickid/trailbook/compare/v0.14.0...v0.14.1
 [0.14.0]: https://github.com/wojcickid/trailbook/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/wojcickid/trailbook/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/wojcickid/trailbook/compare/v0.11.1...v0.12.0
