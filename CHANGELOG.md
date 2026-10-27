@@ -6,6 +6,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-10-27
+
 ### Added
 - Plan: a run with a distance has a button to the runs of about that distance, starting at home when home
   is set – a route to run again.
@@ -314,7 +316,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - Demo mode with generated, made-up activities.
 - Docker image and Compose file.
 
-[Unreleased]: https://github.com/wojcickid/trailbook/compare/v0.15.1...HEAD
+[Unreleased]: https://github.com/wojcickid/trailbook/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/wojcickid/trailbook/compare/v0.15.1...v0.16.0
 [0.15.1]: https://github.com/wojcickid/trailbook/compare/v0.15.0...v0.15.1
 [0.15.0]: https://github.com/wojcickid/trailbook/compare/v0.14.1...v0.15.0
 [0.14.1]: https://github.com/wojcickid/trailbook/compare/v0.14.0...v0.14.1
