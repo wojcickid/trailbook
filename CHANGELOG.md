@@ -6,6 +6,14 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.17.1] - 2026-10-27
+
+### Fixed
+- Plan: today's workouts count among the workouts done once they are done or skipped – before, they
+  counted only from the next day, while the distance done already included today.
+- Plan: distances (week, to date, planned, dashboard tile) show one decimal, so 41.98 km no longer
+  reads as 42 km.
+
 ## [0.17.0] - 2026-10-27
 
 ### Added
@@ -328,7 +336,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - Demo mode with generated, made-up activities.
 - Docker image and Compose file.
 
-[Unreleased]: https://github.com/wojcickid/trailbook/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/wojcickid/trailbook/compare/v0.17.1...HEAD
+[0.17.1]: https://github.com/wojcickid/trailbook/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/wojcickid/trailbook/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/wojcickid/trailbook/compare/v0.15.1...v0.16.0
 [0.15.1]: https://github.com/wojcickid/trailbook/compare/v0.15.0...v0.15.1
