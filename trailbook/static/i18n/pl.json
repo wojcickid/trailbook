@@ -533,5 +533,8 @@
   "set.home": "Dom (filtr miejsca startu w Aktywnościach)",
   "set.home_set": "Ustawiony: {lat}, {lon}",
   "set.home_none": "Nieustawiony – zaznacz go pinezką w Aktywnościach.",
-  "set.home_forget": "Zapomnij"
+  "set.home_forget": "Zapomnij",
+  "changelog.title": "Historia zmian",
+  "changelog.loading": "Wczytywanie…",
+  "changelog.missing": "Brak historii zmian."
 }

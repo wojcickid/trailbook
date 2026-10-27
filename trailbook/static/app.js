@@ -109,6 +109,47 @@ async function api(method, url, body) {
   return res.json();
 }
 
+// ---------- release notes, opened from the version (sidebar, Settings) ----------
+
+// CHANGELOG.md (Keep a Changelog): "## [version] - date", "### Added", "- " items with indented continuation
+// lines. The link references at the end and versions with nothing under them (Unreleased) are left out.
+function changelogHtml(md) {
+  const inline = (s) => esc(s).replace(/`(.+?)`/g, "<code>$1</code>").replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+  const out = [];
+  let item = null, list = false, started = false;
+  const flush = () => { if (item !== null) { out.push(`<li>${inline(item)}</li>`); item = null; } };
+  const close = () => { flush(); if (list) { out.push("</ul>"); list = false; } };
+  for (const line of md.split("\n")) {
+    if (line.startsWith("## ")) { close(); started = true; out.push(`<h3>${inline(line.slice(3).replace(/^\[(.+?)\]/, "$1"))}</h3>`); }
+    else if (!started || /^\[.+\]:/.test(line)) continue;
+    else if (line.startsWith("### ")) { close(); out.push(`<h4>${inline(line.slice(4))}</h4>`); }
+    else if (line.startsWith("- ")) { flush(); if (!list) { out.push("<ul>"); list = true; } item = line.slice(2); }
+    else if (/^\s+\S/.test(line) && item !== null) item += ` ${line.trim()}`;
+    else if (line.trim()) { close(); out.push(`<p>${inline(line.trim())}</p>`); }
+  }
+  close();
+  return out.join("").replace(/<h3>[^<]*<\/h3>(?=<h3>|$)/g, "");
+}
+
+async function openChangelog() {
+  const dlg = document.createElement("dialog");
+  dlg.className = "manual-dialog changelog-dialog";
+  dlg.innerHTML = `<div class="clog-head"><h2>${esc(t("changelog.title"))}</h2><button id="clogClose">${esc(t("act.close"))}</button></div>
+    <div class="changelog" id="clog"><p class="muted">${esc(t("changelog.loading"))}</p></div>`;
+  document.body.append(dlg);
+  dlg.addEventListener("close", () => dlg.remove());
+  dlg.onclick = (e) => { if (e.target === dlg) dlg.close(); }; // a click on the backdrop
+  $("#clogClose", dlg).onclick = () => dlg.close();
+  dlg.showModal();
+  try {
+    const { text } = await api("GET", "/api/changelog");
+    $("#clog", dlg).innerHTML = changelogHtml(text);
+  } catch {
+    $("#clog", dlg).innerHTML = `<p class="muted">${esc(t("changelog.missing"))}</p>`;
+  }
+}
+document.addEventListener("click", (e) => { if (e.target.closest("[data-changelog]")) openChangelog(); });
+
 // ---------- boot and routing ----------
 
 async function boot() {
@@ -2415,7 +2456,7 @@ function renderSettings() {
       </section>
       <section class="card">
         <h3>${esc(t("set.about"))}</h3>
-        <p class="muted">${esc(t("set.version", { version: s.version }))} · MIT${s.mode === "strava" ? ` · <span>${esc(t("powered"))}</span>` : ""}</p>
+        <p class="muted"><button class="version-link" data-changelog>${esc(t("set.version", { version: s.version }))}</button> · MIT${s.mode === "strava" ? ` · <span>${esc(t("powered"))}</span>` : ""}</p>
       </section>
     </div>`;
   $("#lang").value = lang;

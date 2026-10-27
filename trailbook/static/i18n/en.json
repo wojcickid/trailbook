@@ -533,5 +533,8 @@
   "set.home": "Home (start place filter in Activities)",
   "set.home_set": "Set: {lat}, {lon}",
   "set.home_none": "Not set – mark it with a pin in Activities.",
-  "set.home_forget": "Forget"
+  "set.home_forget": "Forget",
+  "changelog.title": "What's new",
+  "changelog.loading": "Loading…",
+  "changelog.missing": "No release notes."
 }

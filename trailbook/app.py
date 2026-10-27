@@ -29,6 +29,8 @@ from .sync import Syncer
 from .trackimport import TrackImporter
 
 STATIC = Path(__file__).parent / "static"
+# the release notes: next to the package in a source checkout, in the working directory in the Docker image
+CHANGELOG = (Path(__file__).parent.parent / "CHANGELOG.md", Path("CHANGELOG.md"))
 LANGUAGES = ("en", "pl")
 UNITS = ("metric", "imperial")
 STATE_TTL = 600  # seconds an OAuth "state" stays valid
@@ -142,6 +144,14 @@ def create_app(
     class PlaceIn(BaseModel):
         lat: float = Field(ge=-90, le=90)
         lon: float = Field(ge=-180, le=180)
+
+    @app.get("/api/changelog")
+    def changelog() -> dict[str, str]:
+        """The release notes (CHANGELOG.md, Markdown), shown under the version in the app."""
+        path = next((p for p in CHANGELOG if p.is_file()), None)
+        if path is None:
+            raise HTTPException(404, "no changelog")
+        return {"text": path.read_text(encoding="utf-8")}
 
     class SettingsIn(BaseModel):
         language: str | None = None

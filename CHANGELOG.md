@@ -6,6 +6,10 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- The version (in the sidebar and in Settings) opens the release notes – this changelog. API:
+  `GET /api/changelog`.
+
 ### Changed
 - Plan: the button to the routes of a run's distance comes first among the workout's buttons, across the
   whole width on phones.

@@ -162,6 +162,13 @@ def test_activities_by_distance_and_start_place(client):
     assert client.get("/api/activities?near=95,10").status_code == 400
 
 
+def test_changelog(client):
+    from trailbook import __version__
+
+    text = client.get("/api/changelog").json()["text"]
+    assert f"## [{__version__}]" in text
+
+
 def test_frontend_and_health(client):
     from trailbook import __version__
 
