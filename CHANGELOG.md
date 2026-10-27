@@ -6,6 +6,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.15.1] - 2026-10-27
+
 ### Changed
 - Activities open on the default group from the settings (renamed to "Default group on the dashboard and
   in Activities"); with "Automatic" they show all sports, as before.
@@ -304,7 +306,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - Demo mode with generated, made-up activities.
 - Docker image and Compose file.
 
-[Unreleased]: https://github.com/wojcickid/trailbook/compare/v0.15.0...HEAD
+[Unreleased]: https://github.com/wojcickid/trailbook/compare/v0.15.1...HEAD
+[0.15.1]: https://github.com/wojcickid/trailbook/compare/v0.15.0...v0.15.1
 [0.15.0]: https://github.com/wojcickid/trailbook/compare/v0.14.1...v0.15.0
 [0.14.1]: https://github.com/wojcickid/trailbook/compare/v0.14.0...v0.14.1
 [0.14.0]: https://github.com/wojcickid/trailbook/compare/v0.13.0...v0.14.0
