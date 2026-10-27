@@ -438,6 +438,8 @@ textarea { resize: vertical; }
 .pw-detail .list li { padding: 8px 2px; }
 .pw-buttons { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
 .pw-buttons button:not(.link) { padding: 6px 12px; font-size: 14px; }
+/* the routes of the workout's distance first, across the whole width on phones (away from "Delete") */
+@media (max-width: 899px) { .pw-buttons .pw-routes { flex-basis: 100%; padding: 10px 12px; } }
 .plan-example { font-size: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; overflow-x: auto; margin: 0 0 10px; }
 .plan-tile { display: block; color: var(--text); text-decoration: none; font-size: 14px; }
 .plan-tile:hover { border-color: var(--accent); }

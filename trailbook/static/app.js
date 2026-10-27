@@ -1860,11 +1860,11 @@ function workoutDetail(w) {
     ${garmin && w.garmin ? `<p class="muted pw-garmin-state">${GARMIN_MARK[w.garmin]} ${esc(t(`plan.garmin.${w.garmin}`))}${w.garmin === "error" && w.garmin_error ? `: ${esc(w.garmin_error)}` : ""}</p>` : ""}
     ${w.activities?.length ? `<ul class="list">${w.activities.map(activityRow).join("")}</ul>` : ""}
     <div class="pw-buttons">
+      ${RUN_KINDS.has(w.kind) && w.distance ? `<button class="pw-routes" data-routes>🗺 ${esc(t(status.settings.home ? "plan.routes_home" : "plan.routes", { d: distance(w.distance, w.distance % 1000 ? 1 : 0) }))}</button>` : ""}
       ${w.kind !== "rest" && w.state !== "done" ? `<button data-status="done">✓ ${esc(t("plan.mark_done"))}</button>` : ""}
       ${w.kind !== "rest" && !["done", "skipped"].includes(w.state) ? `<button data-status="skipped">${esc(t("plan.mark_skipped"))}</button>` : ""}
       ${marked ? `<button data-status="">${esc(t("plan.mark_clear"))}</button>` : ""}
       <button data-edit>${esc(t("plan.edit"))}</button>
-      ${RUN_KINDS.has(w.kind) && w.distance ? `<button data-routes>🗺 ${esc(t(status.settings.home ? "plan.routes_home" : "plan.routes", { d: distance(w.distance, w.distance % 1000 ? 1 : 0) }))}</button>` : ""}
       ${garmin ? `<button data-garmin-send>⌚ ${esc(t(w.garmin ? "plan.garmin.send_again" : "plan.garmin.send"))}</button>` : ""}
       ${garmin && w.garmin ? `<button class="link" data-garmin-remove>${esc(t("plan.garmin.remove"))}</button>` : ""}
       <button class="link danger-link" data-delete>${esc(t("plan.delete"))}</button>

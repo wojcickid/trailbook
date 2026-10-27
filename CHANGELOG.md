@@ -6,6 +6,10 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- Plan: the button to the routes of a run's distance comes first among the workout's buttons, across the
+  whole width on phones.
+
 ## [0.16.0] - 2026-10-27
 
 ### Added
