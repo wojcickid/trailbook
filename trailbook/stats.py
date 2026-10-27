@@ -1086,7 +1086,16 @@ def plan(
             for a in (extra_by_day[d] if d in extra_by_day else by_day.get(d, []))
             if a["group"] == "run"
         ]
-        past = [w for w in items if w["kind"] != "rest" and w["date"] < today.isoformat()]
+        # past days, and today once its workout is done or skipped, like the distance done to date
+        past = [
+            w
+            for w in items
+            if w["kind"] != "rest"
+            and (
+                w["date"] < today.isoformat()
+                or (w["date"] == today.isoformat() and w["state"] in ("done", "skipped"))
+            )
+        ]
         weeks.append(
             {
                 "start": start.isoformat(),
