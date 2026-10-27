@@ -9,6 +9,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 ### Changed
 - Plan: the button to the routes of a run's distance comes first among the workout's buttons, across the
   whole width on phones.
+- "Powered by Strava" shows only with the Strava API connected (its terms ask for it there); with the
+  archive, Garmin or demo data the sidebar and Settings give just the version.
 
 ## [0.16.0] - 2026-10-27
 

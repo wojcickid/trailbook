@@ -144,6 +144,8 @@ function route(notice) {
     reviewGroup = [...GROUP_ORDER, "all"].includes(rest[1]) ? rest[1] : "all";
   }
   document.querySelectorAll(".nav a").forEach((a) => a.classList.toggle("on", a.dataset.view === (["period", "year"].includes(view) ? "dashboard" : ["races", "form", "goals"].includes(view) ? "records" : view)));
+  // Strava's API terms ask for the attribution where its API data is shown; an archive or Garmin needs none
+  $("#poweredBy").hidden = status.mode !== "strava";
   renderBanner(notice);
   ({ dashboard: renderDashboard, activities: renderActivities, settings: renderSettings, period: renderPeriod, records: renderRecords, map: renderMap, year: renderYear,
     races: () => renderRaces(/^\d+$/.test(rest[0] || "") ? +rest[0] : null), form: renderForm, goals: renderGoals, plan: renderPlan }[view] || renderDashboard)();
@@ -2413,7 +2415,7 @@ function renderSettings() {
       </section>
       <section class="card">
         <h3>${esc(t("set.about"))}</h3>
-        <p class="muted">${esc(t("set.version", { version: s.version }))} · MIT · <span>${esc(t("powered"))}</span></p>
+        <p class="muted">${esc(t("set.version", { version: s.version }))} · MIT${s.mode === "strava" ? ` · <span>${esc(t("powered"))}</span>` : ""}</p>
       </section>
     </div>`;
   $("#lang").value = lang;
