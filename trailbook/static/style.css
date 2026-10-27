@@ -212,6 +212,7 @@ h1 + .chips { margin-bottom: 14px; }
 .acts-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 6px 0 14px; }
 .acts-filter label.dist { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 14px; color: var(--text); }
 .acts-filter label.dist input { width: 5em; padding: 6px 10px; }
+.acts-filter select.tol { width: auto; padding: 6px 8px; font-size: 14px; }
 .acts-filter #fCount, .acts-filter #fClear { font-size: 14px; }
 .place-dialog { width: min(640px, calc(100vw - 32px)); }
 .place-dialog .hint { font-size: 14px; margin: 0 0 10px; }

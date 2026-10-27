@@ -535,7 +535,11 @@ async function loadMore() {
 // ---------- activities filter: about this distance, starting at home or at a pin put on the map ----------
 
 const PLACE_RADIUS = 300; // metres around the pin where a route has to start
-const DIST_TOLERANCE = 0.1; // "about 7 km" = 6.3–7.7 km
+// "about 7 km" = 6.3–7.7 km by default; the tolerance can be changed and is kept in the browser
+const DIST_TOLERANCES = [5, 10, 15, 20, 30];
+let distTolerance = (() => {
+  try { const v = +localStorage.getItem("trailbook.distTolerance"); return DIST_TOLERANCES.includes(v) ? v : 10; } catch { return 10; }
+})();
 const samePlace = (a, b) => !!a && !!b && a.lat === b.lat && a.lon === b.lon;
 const filterActive = () => acts.filter.dist !== null || acts.filter.place !== null;
 
@@ -544,7 +548,9 @@ function filterBar() {
   return `<div class="acts-filter">
     <label class="dist">${esc(t("filter.distance"))}
       <input id="fDist" inputmode="decimal" autocomplete="off" value="${f.dist === null ? "" : esc(String(f.dist).replace(".", lang === "pl" ? "," : "."))}">
-      ${units === "imperial" ? "mi" : "km"} <span class="muted">${esc(t("filter.distance_hint", { pct: DIST_TOLERANCE * 100 }))}</span></label>
+      ${units === "imperial" ? "mi" : "km"}</label>
+    <select id="fTol" class="tol" aria-label="${esc(t("filter.tolerance"))}" title="${esc(t("filter.tolerance"))}">${DIST_TOLERANCES.map((v) =>
+      `<option value="${v}" ${v === distTolerance ? "selected" : ""}>${esc(t("filter.distance_hint", { pct: v }))}</option>`).join("")}</select>
     ${home ? `<button class="chip ${atHome ? "on" : ""}" id="fHome" aria-pressed="${atHome}"><span aria-hidden="true">🏠</span> ${esc(t("filter.home"))}</button>` : ""}
     <button class="chip ${pinned ? "on" : ""}" id="fPlace" aria-pressed="${pinned}"><span aria-hidden="true">📍</span> ${esc(t(home ? "filter.place" : "filter.place_or_home"))}</button>
     <span class="muted num" id="fCount" ${filterActive() ? "" : "hidden"}></span>
@@ -556,26 +562,35 @@ function filterQuery() {
   const f = acts.filter, parts = [];
   if (f.dist !== null) {
     const m = f.dist * 1000 * (units === "imperial" ? KM_PER_MI : 1);
-    parts.push(`min_distance=${Math.round(m * (1 - DIST_TOLERANCE))}&max_distance=${Math.round(m * (1 + DIST_TOLERANCE))}`);
+    parts.push(`min_distance=${Math.round(m * (1 - distTolerance / 100))}&max_distance=${Math.round(m * (1 + distTolerance / 100))}`);
   }
   if (f.place) parts.push(`near=${f.place.lat},${f.place.lon}&radius=${PLACE_RADIUS}`);
   return parts.map((q) => `&${q}`).join("");
 }
 
+// only the list again, so the distance field keeps its focus
+async function reloadList() {
+  $("#fCount").hidden = $("#fClear").hidden = !filterActive();
+  $("#actList").innerHTML = $("#actRows").innerHTML = "";
+  acts.items = [];
+  detailPool = acts.items;
+  await loadMore();
+}
+
 function bindFilterBar() {
   let timer = null;
-  // typing reloads only the list, so the field keeps its focus
   $("#fDist").oninput = (e) => {
     clearTimeout(timer);
-    timer = setTimeout(async () => {
+    timer = setTimeout(() => {
       const v = parseNumber(e.target.value);
       acts.filter.dist = v > 0 ? v : null;
-      $("#fCount").hidden = $("#fClear").hidden = !filterActive();
-      $("#actList").innerHTML = $("#actRows").innerHTML = "";
-      acts.items = [];
-      detailPool = acts.items;
-      await loadMore();
+      reloadList();
     }, 400);
+  };
+  $("#fTol").onchange = (e) => {
+    distTolerance = +e.target.value;
+    try { localStorage.setItem("trailbook.distTolerance", String(distTolerance)); } catch { /* storage blocked */ }
+    if (acts.filter.dist !== null) reloadList();
   };
   $("#fHome")?.addEventListener("click", () => {
     acts.filter.place = samePlace(acts.filter.place, status.settings.home) ? null : status.settings.home;

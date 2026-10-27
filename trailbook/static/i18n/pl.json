@@ -517,6 +517,7 @@
   "set.archive_garmin_mode": "Historia z archiwum Stravy, nowe aktywności z Garmin Connect.",
   "filter.distance": "Dystans ok.",
   "filter.distance_hint": "±{pct}%",
+  "filter.tolerance": "Tolerancja dystansu",
   "filter.home": "Dom",
   "filter.place": "Miejsce startu",
   "filter.place_or_home": "Miejsce startu / dom",

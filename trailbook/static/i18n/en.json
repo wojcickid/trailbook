@@ -517,6 +517,7 @@
   "set.archive_garmin_mode": "History from the Strava archive, new activities from Garmin Connect.",
   "filter.distance": "Distance about",
   "filter.distance_hint": "±{pct}%",
+  "filter.tolerance": "Distance tolerance",
   "filter.home": "Home",
   "filter.place": "Start place",
   "filter.place_or_home": "Start place / home",
