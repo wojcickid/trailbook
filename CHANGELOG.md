@@ -6,6 +6,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-10-27
+
 ### Added
 - Activities filter by distance and start place: "Distance about" keeps the activities within ±10 % of the
   distance typed in (the tolerance can be changed from ±5 to ±30 % and is remembered in the browser), and a pin put on the map keeps those whose route starts within 300 m of it. The pin
@@ -298,7 +300,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - Demo mode with generated, made-up activities.
 - Docker image and Compose file.
 
-[Unreleased]: https://github.com/wojcickid/trailbook/compare/v0.14.1...HEAD
+[Unreleased]: https://github.com/wojcickid/trailbook/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/wojcickid/trailbook/compare/v0.14.1...v0.15.0
 [0.14.1]: https://github.com/wojcickid/trailbook/compare/v0.14.0...v0.14.1
 [0.14.0]: https://github.com/wojcickid/trailbook/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/wojcickid/trailbook/compare/v0.12.0...v0.13.0
