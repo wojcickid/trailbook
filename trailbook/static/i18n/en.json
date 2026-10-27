@@ -97,7 +97,7 @@
   "dash.weekly_time": "Weekly time",
   "act.speed": "Speed",
   "act.pace_speed": "Pace / speed",
-  "set.default_group": "Default group on the dashboard",
+  "set.default_group": "Default group on the dashboard and in Activities",
   "set.group_auto": "Automatic (most activities)",
   "period.week": "Week",
   "period.month": "Month",

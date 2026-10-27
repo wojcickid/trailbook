@@ -6,6 +6,10 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- Activities open on the default group from the settings (renamed to "Default group on the dashboard and
+  in Activities"); with "Automatic" they show all sports, as before.
+
 ## [0.15.0] - 2026-10-27
 
 ### Added

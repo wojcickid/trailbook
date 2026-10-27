@@ -471,13 +471,18 @@ async function renderDashboard() {
 
 // ---------- activities: list on phone, table + detail panel on desktop ----------
 
-let acts = { items: [], total: 0, sort: "date", order: "desc", group: "all", groups: {}, manual: false, filter: { dist: null, place: null } };
+// group null: the default group from the settings ("auto" shows all of them here)
+let acts = { items: [], total: 0, sort: "date", order: "desc", group: null, groups: {}, manual: false, filter: { dist: null, place: null } };
 let pendingDetail = null;
 let detailPool = []; // activities the detail panel can show: the activity list or the period summary
 
 async function renderActivities() {
   const view = $("#view");
   if (!Object.keys(acts.groups).length) acts.groups = (await api("GET", "/api/activities?limit=1")).groups;
+  if (acts.group === null) {
+    const g = status.settings.default_group;
+    acts.group = g && g !== "auto" ? g : "all";
+  }
   const paceLabel = { run: "act.pace", walk: "act.pace", swim: "act.pace", ride: "act.speed" }[acts.group] || "act.pace_speed";
   acts.manual = location.hash === "#activities/manual";
   view.innerHTML = `<div class="acts-head"><h1>${esc(t(acts.manual ? "manual.list_title" : "act.title"))}</h1>
@@ -2411,6 +2416,7 @@ function renderSettings() {
     await api("PUT", "/api/settings", { default_group: e.target.value });
     status.settings.default_group = e.target.value;
     dashGroup = null;
+    acts.group = null;
   };
   $("#lang").onchange = async (e) => { await api("PUT", "/api/settings", { language: e.target.value }); await loadLanguage(e.target.value); renderSettings(); };
   $("#units").onchange = async (e) => { await api("PUT", "/api/settings", { units: e.target.value }); units = e.target.value; };
@@ -2428,7 +2434,7 @@ function renderSettings() {
 
 async function resetAll(confirmFirst = false) {
   dashGroup = null;
-  acts = { ...acts, group: "all", groups: {} };
+  acts = { ...acts, group: null, groups: {} };
   if (confirmFirst === true && !confirm(t("set.reset_confirm"))) return;
   await api("POST", "/api/reset");
   location.hash = "";
