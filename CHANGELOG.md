@@ -6,6 +6,14 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Plan: a run with a distance has a button to the runs of about that distance, starting at home when home
+  is set – a route to run again.
+
+### Changed
+- The distance tolerance of the activities filter is ±5 % by default (was ±10 %); a tolerance picked
+  before stays.
+
 ## [0.15.1] - 2026-10-27
 
 ### Changed

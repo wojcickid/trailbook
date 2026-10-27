@@ -412,6 +412,8 @@
   "plan.mark_skipped": "Skip",
   "plan.mark_clear": "Undo the mark",
   "plan.edit": "Edit",
+  "plan.routes_home": "Routes from home, about {d}",
+  "plan.routes": "Routes of about {d}",
   "plan.delete": "Delete",
   "plan.delete_confirm": "Delete this workout?",
   "plan.new": "New workout",

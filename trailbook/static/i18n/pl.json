@@ -412,6 +412,8 @@
   "plan.mark_skipped": "Pomiń",
   "plan.mark_clear": "Cofnij oznaczenie",
   "plan.edit": "Edytuj",
+  "plan.routes_home": "Trasy z domu ok. {d}",
+  "plan.routes": "Trasy ok. {d}",
   "plan.delete": "Usuń",
   "plan.delete_confirm": "Usunąć ten trening?",
   "plan.new": "Nowy trening",

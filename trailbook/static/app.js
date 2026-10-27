@@ -540,10 +540,10 @@ async function loadMore() {
 // ---------- activities filter: about this distance, starting at home or at a pin put on the map ----------
 
 const PLACE_RADIUS = 300; // metres around the pin where a route has to start
-// "about 7 km" = 6.3–7.7 km by default; the tolerance can be changed and is kept in the browser
+// "about 7 km" = 6.65–7.35 km by default; the tolerance can be changed and is kept in the browser
 const DIST_TOLERANCES = [5, 10, 15, 20, 30];
 let distTolerance = (() => {
-  try { const v = +localStorage.getItem("trailbook.distTolerance"); return DIST_TOLERANCES.includes(v) ? v : 10; } catch { return 10; }
+  try { const v = +localStorage.getItem("trailbook.distTolerance"); return DIST_TOLERANCES.includes(v) ? v : 5; } catch { return 5; }
 })();
 const samePlace = (a, b) => !!a && !!b && a.lat === b.lat && a.lon === b.lon;
 const filterActive = () => acts.filter.dist !== null || acts.filter.place !== null;
@@ -1864,6 +1864,7 @@ function workoutDetail(w) {
       ${w.kind !== "rest" && !["done", "skipped"].includes(w.state) ? `<button data-status="skipped">${esc(t("plan.mark_skipped"))}</button>` : ""}
       ${marked ? `<button data-status="">${esc(t("plan.mark_clear"))}</button>` : ""}
       <button data-edit>${esc(t("plan.edit"))}</button>
+      ${RUN_KINDS.has(w.kind) && w.distance ? `<button data-routes>🗺 ${esc(t(status.settings.home ? "plan.routes_home" : "plan.routes", { d: distance(w.distance, w.distance % 1000 ? 1 : 0) }))}</button>` : ""}
       ${garmin ? `<button data-garmin-send>⌚ ${esc(t(w.garmin ? "plan.garmin.send_again" : "plan.garmin.send"))}</button>` : ""}
       ${garmin && w.garmin ? `<button class="link" data-garmin-remove>${esc(t("plan.garmin.remove"))}</button>` : ""}
       <button class="link danger-link" data-delete>${esc(t("plan.delete"))}</button>
@@ -1933,6 +1934,12 @@ async function renderPlan() {
       renderPlan();
     }));
     $("[data-edit]", view).onclick = () => workoutForm(open);
+    // the runs of about this distance, from home when it is set: a route to run again
+    $("[data-routes]", view)?.addEventListener("click", () => {
+      acts.group = "run";
+      acts.filter = { dist: inUnits(open.distance, 2), place: status.settings.home || null };
+      location.hash = "#activities";
+    });
     $("[data-delete]", view).onclick = async () => {
       if (!confirm(t("plan.delete_confirm"))) return;
       const fromGarmin = askGarminToo([open]);
