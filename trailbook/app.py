@@ -121,6 +121,7 @@ def create_app(
                 "language": db.get("language"),
                 "units": db.get("units", "metric"),
                 "default_group": db.get("default_group", "auto"),
+                "home": db.get("home"),
             },
             "setup": {
                 "has_app": app_cfg is not None,
@@ -138,14 +139,20 @@ def create_app(
             "garmin": garmin_sync.status() | {"plan": plan_sender.status()},
         }
 
+    class PlaceIn(BaseModel):
+        lat: float = Field(ge=-90, le=90)
+        lon: float = Field(ge=-180, le=180)
+
     class SettingsIn(BaseModel):
         language: str | None = None
         units: str | None = None
         default_group: str | None = None
+        home: PlaceIn | None = None  # null forgets it
 
     @app.put("/api/settings")
     def put_settings(body: SettingsIn) -> dict[str, bool]:
-        """Language (en, pl), units (metric, imperial) and the default sport group of the dashboard."""
+        """Language (en, pl), units (metric, imperial), the default sport group of the dashboard and home
+        (where the activities filter by start place begins)."""
         if body.language is not None:
             if body.language not in LANGUAGES:
                 raise HTTPException(400, "unsupported language")
@@ -158,6 +165,11 @@ def create_app(
             if body.default_group != "auto" and body.default_group not in sports.NAMES:
                 raise HTTPException(400, "unknown sport group")
             db.set("default_group", body.default_group)
+        if "home" in body.model_fields_set:
+            if body.home is None:
+                db.delete("home")
+            else:
+                db.set("home", {"lat": round(body.home.lat, 6), "lon": round(body.home.lon, 6)})
         return {"ok": True}
 
     # --- setup: Strava application, OAuth, demo -----------------------------------------------
@@ -602,10 +614,23 @@ def create_app(
         order: str = "desc",
         group: str = sports.ALL,
         source: str | None = None,
+        min_distance: float | None = None,
+        max_distance: float | None = None,
+        near: str | None = Query(default=None, pattern=r"^-?\d+(\.\d+)?,-?\d+(\.\d+)?$"),
+        radius: float = Query(default=300, gt=0, le=50_000),
     ) -> dict[str, Any]:
         """Activities page by page, sorted by date, distance, time, pace or elevation, for a sport group
-        or source."""
-        return stats.activities(db, offset, limit, sort, order, group, source)
+        or source. Distances in metres; ``near=lat,lon`` keeps the routes that start within ``radius``
+        metres of that point."""
+        point = None
+        if near:
+            lat, lon = map(float, near.split(","))
+            if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+                raise HTTPException(400, "near out of range")
+            point = (lat, lon)
+        return stats.activities(
+            db, offset, limit, sort, order, group, source, min_distance, max_distance, point, radius
+        )
 
     # --- activities added by hand, between two archive imports ---------------------------------
 

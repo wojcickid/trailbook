@@ -3,7 +3,7 @@
 from datetime import date, timedelta
 from typing import Any
 
-from . import sports
+from . import sports, tracks
 from .db import Database
 
 
@@ -213,14 +213,27 @@ def activities(
     order: str = "desc",
     group: str = sports.ALL,
     source: str | None = None,
+    min_distance: float | None = None,
+    max_distance: float | None = None,
+    near: tuple[float, float] | None = None,
+    radius: float = 300,
 ) -> dict[str, Any]:
+    """``near`` keeps the activities whose route starts within ``radius`` metres of that point; those
+    without a route (added by hand, or from an archive without files) are left out then."""
     column = SORT_COLUMNS.get(sort, "start_date_local")
     direction = "ASC" if order == "asc" else "DESC"
     limit = max(1, min(limit, 200))
     where, params = sports.sql_filter(group if group in sports.NAMES else sports.ALL)
     if source:  # e.g. only the activities added by hand
         where, params = f"{where} AND source = ?", (*params, source)
+    if min_distance is not None:
+        where, params = f"{where} AND distance >= ?", (*params, min_distance)
+    if max_distance is not None:
+        where, params = f"{where} AND distance <= ?", (*params, max_distance)
+    if near is not None:
+        where, params = f"{where} AND start_within(summary_polyline, ?, ?, ?)", (*params, *near, radius)
     with db.connect() as conn:
+        conn.create_function("start_within", 4, _start_within, deterministic=True)
         rows = conn.execute(
             "SELECT id, name, sport_type, start_date_local, distance, moving_time, elapsed_time, "
             "elevation_gain, average_speed, average_heartrate, max_heartrate, source "
@@ -229,6 +242,11 @@ def activities(
         ).fetchall()
         total = conn.execute(f"SELECT COUNT(*) FROM activities WHERE {where}", params).fetchone()[0]
     return {"total": total, "groups": group_counts(db), "items": [_with_group(dict(r)) for r in rows]}
+
+
+def _start_within(polyline: str | None, lat: float, lon: float, radius: float) -> bool:
+    point = tracks.start(polyline)
+    return point is not None and tracks.metres_between(point, (lat, lon)) <= radius
 
 
 # --- period summary (opened from the dashboard tiles) -----------------------------------------

@@ -138,3 +138,10 @@ def test_fast_fit_reader_matches_the_full_decoder():
         tracks._fit_fast(b"not a fit file at all")
     with pytest.raises(tracks.TrackError):  # unreadable even for the full decoder: skipped, not a crash
         tracks.read_points("broken.fit", b"\x0e\x20" + b"\x00" * 12)
+
+
+def test_start_point_without_decoding_everything():
+    points = [(51.19612, 22.54501), (51.2, 22.55), (51.21, 22.56)]
+    assert tracks.start(tracks.encode(points)) == points[0]
+    assert tracks.start("") is None and tracks.start(None) is None and tracks.start("_") is None
+    assert 100 < tracks.metres_between((51.0, 22.0), (51.001, 22.0)) < 112

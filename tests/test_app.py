@@ -121,7 +121,15 @@ def test_settings_validation(client):
         "language": "pl",
         "units": "imperial",
         "default_group": "ride",
+        "home": None,
     }
+    assert client.put("/api/settings", json={"home": {"lat": 51.19612345, "lon": 22.545}}).status_code == 200
+    assert client.get("/api/status").json()["settings"]["home"] == {"lat": 51.196123, "lon": 22.545}
+    client.put("/api/settings", json={"units": "metric"})  # leaving home out keeps it
+    assert client.get("/api/status").json()["settings"]["home"] == {"lat": 51.196123, "lon": 22.545}
+    client.put("/api/settings", json={"home": None})
+    assert client.get("/api/status").json()["settings"]["home"] is None
+    assert client.put("/api/settings", json={"home": {"lat": 91, "lon": 0}}).status_code == 422
     assert client.put("/api/settings", json={"language": "xx"}).status_code == 400
     assert client.put("/api/settings", json={"default_group": "chess"}).status_code == 400
 
@@ -132,6 +140,26 @@ def test_activities_sorting_and_paging(client):
     distances = [a["distance"] for a in page["items"]]
     assert len(distances) == 5 and distances == sorted(distances, reverse=True)
     assert page["total"] > 300
+
+
+def test_activities_by_distance_and_start_place(client):
+    from trailbook.demo import HOME
+
+    client.post("/api/setup/demo")
+    runs = client.get("/api/activities?group=run&min_distance=6300&max_distance=7700&limit=200").json()
+    assert runs["total"] > 0 and all(6300 <= a["distance"] <= 7700 for a in runs["items"])
+
+    near = f"near={HOME[0]},{HOME[1]}&radius=2000"
+    home = client.get(f"/api/activities?group=run&limit=200&{near}").json()
+    everything = client.get("/api/activities?group=run&limit=1").json()
+    assert 0 < home["total"] <= everything["total"]
+    # the counts per group stay those of the whole history, for the chips
+    assert home["groups"] == everything["groups"]
+    both = client.get(f"/api/activities?group=run&min_distance=6300&max_distance=7700&{near}").json()
+    assert 0 < both["total"] <= min(runs["total"], home["total"])
+    assert client.get("/api/activities?near=0,0").json()["total"] == 0
+    assert client.get("/api/activities?near=x,y").status_code == 422
+    assert client.get("/api/activities?near=95,10").status_code == 400
 
 
 def test_frontend_and_health(client):

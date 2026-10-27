@@ -471,7 +471,7 @@ async function renderDashboard() {
 
 // ---------- activities: list on phone, table + detail panel on desktop ----------
 
-let acts = { items: [], total: 0, sort: "date", order: "desc", group: "all", groups: {}, manual: false };
+let acts = { items: [], total: 0, sort: "date", order: "desc", group: "all", groups: {}, manual: false, filter: { dist: null, place: null } };
 let pendingDetail = null;
 let detailPool = []; // activities the detail panel can show: the activity list or the period summary
 
@@ -482,7 +482,7 @@ async function renderActivities() {
   acts.manual = location.hash === "#activities/manual";
   view.innerHTML = `<div class="acts-head"><h1>${esc(t(acts.manual ? "manual.list_title" : "act.title"))}</h1>
       ${canAddManual() ? `<button class="primary add-manual" id="addManual" aria-label="${esc(t("manual.add"))}"><span aria-hidden="true">+</span><span class="lbl"> ${esc(t("manual.add"))}</span></button>` : ""}</div>
-    ${acts.manual ? `<p><a href="#activities">← ${esc(t("manual.show_all"))}</a></p>` : groupChips(acts.groups, acts.group)}
+    ${acts.manual ? `<p><a href="#activities">← ${esc(t("manual.show_all"))}</a></p>` : groupChips(acts.groups, acts.group) + filterBar()}
     <div class="acts-wrap with-table">
       <div class="card">
         <ul class="list" id="actList"></ul>
@@ -507,6 +507,7 @@ async function renderActivities() {
   }));
   revealChip();
   $("#addManual")?.addEventListener("click", () => manualForm());
+  if (!acts.manual) bindFilterBar();
   acts.items = [];
   detailPool = acts.items;
   await loadMore();
@@ -516,7 +517,7 @@ async function renderActivities() {
 }
 
 async function loadMore() {
-  const filter = acts.manual ? "group=all&source=manual" : `group=${acts.group}`;
+  const filter = acts.manual ? "group=all&source=manual" : `group=${acts.group}${filterQuery()}`;
   const page = await api("GET", `/api/activities?offset=${acts.items.length}&limit=50&sort=${acts.sort}&order=${acts.order}&${filter}`);
   acts.items.push(...page.items);
   acts.groups = page.groups;
@@ -528,6 +529,115 @@ async function loadMore() {
     <td class="r">${pace(a.distance, a.moving_time, a.sport_type, a.group)}</td><td class="r">${climb(a)}</td></tr>`).join(""));
   document.querySelectorAll("#actList li, #actRows tr").forEach((el) => (el.onclick = () => showDetail(+el.dataset.id)));
   $("#more").hidden = acts.items.length >= acts.total;
+  if ($("#fCount")) $("#fCount").textContent = t("filter.count", { n: acts.total });
+}
+
+// ---------- activities filter: about this distance, starting at home or at a pin put on the map ----------
+
+const PLACE_RADIUS = 300; // metres around the pin where a route has to start
+const DIST_TOLERANCE = 0.1; // "about 7 km" = 6.3–7.7 km
+const samePlace = (a, b) => !!a && !!b && a.lat === b.lat && a.lon === b.lon;
+const filterActive = () => acts.filter.dist !== null || acts.filter.place !== null;
+
+function filterBar() {
+  const f = acts.filter, home = status.settings.home, atHome = samePlace(f.place, home), pinned = !!f.place && !atHome;
+  return `<div class="acts-filter">
+    <label class="dist">${esc(t("filter.distance"))}
+      <input id="fDist" inputmode="decimal" autocomplete="off" value="${f.dist === null ? "" : esc(String(f.dist).replace(".", lang === "pl" ? "," : "."))}">
+      ${units === "imperial" ? "mi" : "km"} <span class="muted">${esc(t("filter.distance_hint", { pct: DIST_TOLERANCE * 100 }))}</span></label>
+    ${home ? `<button class="chip ${atHome ? "on" : ""}" id="fHome" aria-pressed="${atHome}"><span aria-hidden="true">🏠</span> ${esc(t("filter.home"))}</button>` : ""}
+    <button class="chip ${pinned ? "on" : ""}" id="fPlace" aria-pressed="${pinned}"><span aria-hidden="true">📍</span> ${esc(t(home ? "filter.place" : "filter.place_or_home"))}</button>
+    <span class="muted num" id="fCount" ${filterActive() ? "" : "hidden"}></span>
+    <button class="link" id="fClear" ${filterActive() ? "" : "hidden"}>${esc(t("filter.clear"))}</button>
+  </div>`;
+}
+
+function filterQuery() {
+  const f = acts.filter, parts = [];
+  if (f.dist !== null) {
+    const m = f.dist * 1000 * (units === "imperial" ? KM_PER_MI : 1);
+    parts.push(`min_distance=${Math.round(m * (1 - DIST_TOLERANCE))}&max_distance=${Math.round(m * (1 + DIST_TOLERANCE))}`);
+  }
+  if (f.place) parts.push(`near=${f.place.lat},${f.place.lon}&radius=${PLACE_RADIUS}`);
+  return parts.map((q) => `&${q}`).join("");
+}
+
+function bindFilterBar() {
+  let timer = null;
+  // typing reloads only the list, so the field keeps its focus
+  $("#fDist").oninput = (e) => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const v = parseNumber(e.target.value);
+      acts.filter.dist = v > 0 ? v : null;
+      $("#fCount").hidden = $("#fClear").hidden = !filterActive();
+      $("#actList").innerHTML = $("#actRows").innerHTML = "";
+      acts.items = [];
+      detailPool = acts.items;
+      await loadMore();
+    }, 400);
+  };
+  $("#fHome")?.addEventListener("click", () => {
+    acts.filter.place = samePlace(acts.filter.place, status.settings.home) ? null : status.settings.home;
+    renderActivities();
+  });
+  $("#fPlace").onclick = pickPlace;
+  $("#fClear").onclick = () => { acts.filter = { dist: null, place: null }; renderActivities(); };
+}
+
+// a map to put the pin on; it can be kept as home, which then has its own button
+async function pickPlace() {
+  const L = await loadLeaflet();
+  const home = status.settings.home;
+  let pin = acts.filter.place || home;
+  const dlg = document.createElement("dialog");
+  dlg.className = "manual-dialog place-dialog";
+  dlg.innerHTML = `<form method="dialog">
+    <h2>${esc(t("filter.pick_title"))}</h2>
+    <p class="muted hint">${esc(t("filter.pick_hint", { m: PLACE_RADIUS }))}</p>
+    <div id="pickMap" class="pick-map"></div>
+    <label class="goal-dash" style="margin-top:10px"><input type="checkbox" id="pickHome" ${home ? "" : "checked"}> ${esc(t(home ? "filter.replace_home" : "filter.save_home"))}</label>
+    <div class="dialog-buttons"><button type="button" id="pickCancel">${esc(t("manual.cancel"))}</button>
+      <button class="primary" id="pickOk" ${pin ? "" : "disabled"}>${esc(t("filter.apply"))}</button></div>
+  </form>`;
+  document.body.append(dlg);
+  dlg.addEventListener("close", () => { map.remove(); dlg.remove(); });
+  $("#pickCancel", dlg).onclick = () => dlg.close();
+  dlg.showModal();
+  const map = baseMap(L, $("#pickMap", dlg));
+  let marker = null, circle = null;
+  const put = (lat, lon) => {
+    pin = { lat: +lat.toFixed(6), lon: +lon.toFixed(6) };
+    if (marker) { marker.setLatLng([pin.lat, pin.lon]); circle.setLatLng([pin.lat, pin.lon]); }
+    else {
+      circle = L.circle([pin.lat, pin.lon], { radius: PLACE_RADIUS, color: ROUTE_COLOR, weight: 1, fillOpacity: 0.12 }).addTo(map);
+      marker = L.circleMarker([pin.lat, pin.lon], { radius: 7, color: "#fff", weight: 2, fillColor: ROUTE_COLOR, fillOpacity: 1 }).addTo(map);
+    }
+    $("#pickOk", dlg).disabled = false;
+  };
+  map.on("click", (e) => put(e.latlng.lat, e.latlng.lng));
+  $("form", dlg).onsubmit = async (e) => {
+    e.preventDefault();
+    if (!pin) return;
+    if ($("#pickHome", dlg).checked) {
+      await api("PUT", "/api/settings", { home: pin });
+      status.settings.home = pin;
+    }
+    acts.filter.place = pin;
+    dlg.close();
+    renderActivities();
+  };
+  setTimeout(() => dlg.open && map.invalidateSize(), 0);
+  if (pin) {
+    map.setView([pin.lat, pin.lon], 15);
+    put(pin.lat, pin.lon);
+  } else {
+    // nothing picked yet: where most activities start
+    map.setView([50, 15], 4);
+    const data = await api("GET", "/api/heatmap?group=all");
+    const bounds = homeBounds(data.routes.map((r) => decodePolyline(r.p)));
+    if (bounds && dlg.open) map.fitBounds(bounds);
+  }
 }
 
 async function showDetail(id, { noMap = false } = {}) {
@@ -2255,6 +2365,10 @@ function renderSettings() {
         <label for="defGroup">${esc(t("set.default_group"))}</label>
         <select id="defGroup"><option value="auto">${esc(t("set.group_auto"))}</option>
           ${[...GROUP_ORDER, "all"].map((g) => `<option value="${g}">${esc(t(`group.${g}`))}</option>`).join("")}</select>
+        <label>${esc(t("set.home"))}</label>
+        <p class="muted" style="font-size:14px;margin:0">${s.settings.home
+          ? `${esc(t("set.home_set", { lat: nf(s.settings.home.lat, 4), lon: nf(s.settings.home.lon, 4) }))} · <button class="link danger-link" id="forgetHome">${esc(t("set.home_forget"))}</button>`
+          : esc(t("set.home_none"))}</p>
       </section>
       <section class="card">
         <h3>${esc(t("set.connection"))}</h3>
@@ -2286,6 +2400,12 @@ function renderSettings() {
   $("#lang").onchange = async (e) => { await api("PUT", "/api/settings", { language: e.target.value }); await loadLanguage(e.target.value); renderSettings(); };
   $("#units").onchange = async (e) => { await api("PUT", "/api/settings", { units: e.target.value }); units = e.target.value; };
   $("#reset").onclick = () => resetAll(s.mode !== "demo");
+  $("#forgetHome")?.addEventListener("click", async () => {
+    await api("PUT", "/api/settings", { home: null });
+    if (samePlace(acts.filter.place, status.settings.home)) acts.filter.place = null;
+    status.settings.home = null;
+    renderSettings();
+  });
   bindUpload(async () => { status = await api("GET", "/api/status"); dashGroup = null; acts = { ...acts, groups: {} }; route(); });
   if (status.garmin && !["demo", "strava"].includes(s.mode)) bindGarminCard();
   if ($("#syncNow")) $("#syncNow").onclick = async () => { await api("POST", "/api/sync"); status = await api("GET", "/api/status"); status.sync.running = true; renderBanner(); };

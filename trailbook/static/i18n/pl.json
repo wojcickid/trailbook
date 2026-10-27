@@ -514,5 +514,21 @@
   "garmin.line": "Garmin: {when}",
   "garmin.line_error": "ostatnie pobranie nieudane",
   "garmin.running": "Pobieranie aktywności z Garmina…",
-  "set.archive_garmin_mode": "Historia z archiwum Stravy, nowe aktywności z Garmin Connect."
+  "set.archive_garmin_mode": "Historia z archiwum Stravy, nowe aktywności z Garmin Connect.",
+  "filter.distance": "Dystans ok.",
+  "filter.distance_hint": "±{pct}%",
+  "filter.home": "Dom",
+  "filter.place": "Miejsce startu",
+  "filter.place_or_home": "Miejsce startu / dom",
+  "filter.clear": "Wyczyść filtr",
+  "filter.count": "Znalezione: {n}",
+  "filter.pick_title": "Gdzie zaczynała się trasa?",
+  "filter.pick_hint": "Kliknij mapę. Zostaną aktywności, których trasa zaczyna się do {m} m od pinezki.",
+  "filter.save_home": "Zapamiętaj jako dom",
+  "filter.replace_home": "Ustaw jako nowy dom",
+  "filter.apply": "Filtruj",
+  "set.home": "Dom (filtr miejsca startu w Aktywnościach)",
+  "set.home_set": "Ustawiony: {lat}, {lon}",
+  "set.home_none": "Nieustawiony – zaznacz go pinezką w Aktywnościach.",
+  "set.home_forget": "Zapomnij"
 }

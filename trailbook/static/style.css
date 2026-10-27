@@ -208,6 +208,16 @@ svg.trend circle.dot:hover { opacity: 1; }
 .chip.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 h1 + .chips { margin-bottom: 14px; }
 
+/* activities filter: about this distance, starting at home or at a pin */
+.acts-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 6px 0 14px; }
+.acts-filter label.dist { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 14px; color: var(--text); }
+.acts-filter label.dist input { width: 5em; padding: 6px 10px; }
+.acts-filter #fCount, .acts-filter #fClear { font-size: 14px; }
+.place-dialog { width: min(640px, calc(100vw - 32px)); }
+.place-dialog .hint { font-size: 14px; margin: 0 0 10px; }
+.pick-map { height: min(380px, 55dvh); border-radius: 12px; overflow: hidden; cursor: crosshair; }
+.pick-map.leaflet-container { font: inherit; background: var(--bg); }
+
 /* weekly bars */
 svg.bars { width: 100%; height: auto; display: block; }
 svg.bars rect { fill: var(--accent); }

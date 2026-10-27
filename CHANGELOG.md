@@ -6,6 +6,15 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Activities filter by distance and start place: "Distance about" keeps the activities within ±10 % of the
+  distance typed in, and a pin put on the map keeps those whose route starts within 300 m of it. The pin
+  can be remembered as home, which then has its own button next to the filter and can be forgotten in
+  Settings. Activities without a route (added by hand) are left out while a place is picked.
+- API: `min_distance`, `max_distance` (metres), `near=lat,lon` and `radius` (metres, 300 by default) on
+  `/api/activities`; `home` in the settings (`PUT /api/settings` with `{"home": {"lat", "lon"}}`, `null`
+  forgets it).
+
 ## [0.14.1] - 2026-10-23
 
 ### Changed

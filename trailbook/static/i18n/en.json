@@ -514,5 +514,21 @@
   "garmin.line": "Garmin: {when}",
   "garmin.line_error": "last fetch failed",
   "garmin.running": "Fetching activities from Garmin…",
-  "set.archive_garmin_mode": "History from the Strava archive, new activities from Garmin Connect."
+  "set.archive_garmin_mode": "History from the Strava archive, new activities from Garmin Connect.",
+  "filter.distance": "Distance about",
+  "filter.distance_hint": "±{pct}%",
+  "filter.home": "Home",
+  "filter.place": "Start place",
+  "filter.place_or_home": "Start place / home",
+  "filter.clear": "Clear filter",
+  "filter.count": "Found: {n}",
+  "filter.pick_title": "Where did the route start?",
+  "filter.pick_hint": "Click the map. Activities whose route starts within {m} m of the pin stay.",
+  "filter.save_home": "Remember as home",
+  "filter.replace_home": "Set as the new home",
+  "filter.apply": "Filter",
+  "set.home": "Home (start place filter in Activities)",
+  "set.home_set": "Set: {lat}, {lon}",
+  "set.home_none": "Not set – mark it with a pin in Activities.",
+  "set.home_forget": "Forget"
 }

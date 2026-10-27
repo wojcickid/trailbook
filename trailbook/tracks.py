@@ -232,6 +232,33 @@ def decode(text: str) -> list[Point]:
     return points
 
 
+def start(text: str | None) -> Point | None:
+    """The first point of an encoded polyline, without decoding the rest."""
+    if not text:
+        return None
+    try:
+        values, index = [], 0
+        for _ in range(2):
+            shift = result = 0
+            while True:
+                byte = ord(text[index]) - 63
+                index += 1
+                result |= (byte & 0x1F) << shift
+                shift += 5
+                if byte < 0x20:
+                    break
+            values.append(~(result >> 1) if result & 1 else result >> 1)
+    except IndexError:  # cut off
+        return None
+    return values[0] / 1e5, values[1] / 1e5
+
+
+def metres_between(a: Point, b: Point) -> float:
+    """Distance on the ground, good enough for a few kilometres (equirectangular)."""
+    lat = math.radians((a[0] + b[0]) / 2)
+    return 6_371_000 * math.hypot(math.radians(b[0] - a[0]), math.radians(b[1] - a[1]) * math.cos(lat))
+
+
 def polyline_from_file(filename: str, data: bytes) -> str | None:
     """Encoded, simplified route of an activity file, or None when it has no GPS points."""
     points = read_points(filename, data)
