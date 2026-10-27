@@ -1925,7 +1925,7 @@ function weekCard(wk, today) {
     .sort((a, b) => a.day.localeCompare(b.day)).map((r) => r.html).join("");
   return `<details class="card plan-week${wk.current ? " current" : ""}${past ? " past" : ""}" id="wk-${wk.start}" ${past ? "" : "open"}>
     <summary><span class="plan-week-name">${esc(range)}${wk.current ? ` <b>· ${esc(t("plan.this_week"))}</b>` : ""}</span>
-      <span class="num plan-week-km">${wk.planned_distance ? `${distance(wk.done_distance, 0)} / ${distance(wk.planned_distance, 0)}` : wk.done_distance ? distance(wk.done_distance, 0) : ""}</span></summary>
+      <span class="num plan-week-km">${wk.planned_distance ? `${distance(wk.done_distance)} / ${distance(wk.planned_distance)}` : wk.done_distance ? distance(wk.done_distance) : ""}</span></summary>
     ${wk.planned_distance ? `<div class="goal-bar small"><div style="width:${pct}%"></div></div>` : ""}
     ${rows ? `<ul class="list plan-list">${rows}</ul>` : `<p class="muted">${esc(t("plan.week_empty"))}</p>`}
   </details>`;
@@ -1945,8 +1945,8 @@ async function renderPlan() {
       <div id="gPlanLine">${garminPlanLine()}</div>
       ${p.range ? `<section class="card plan-sum">
         <div class="muted">${esc(planDay(p.range.first, { day: "numeric", month: "short" }))} – ${esc(planDay(p.range.last, { day: "numeric", month: "short", year: "numeric" }))}</div>
-        <div class="plan-sum-row"><span>${esc(t("plan.planned_km"))}</span><b class="num">${distance(tot.planned_distance, 0)}</b></div>
-        <div class="plan-sum-row"><span>${esc(t("plan.to_date"))}</span><b class="num">${distance(tot.done_distance, 0)} / ${distance(tot.planned_to_date, 0)}</b></div>
+        <div class="plan-sum-row"><span>${esc(t("plan.planned_km"))}</span><b class="num">${distance(tot.planned_distance)}</b></div>
+        <div class="plan-sum-row"><span>${esc(t("plan.to_date"))}</span><b class="num">${distance(tot.done_distance)} / ${distance(tot.planned_to_date)}</b></div>
         ${tot.planned_to_date ? `<div class="goal-bar small"><div style="width:${Math.min(100, (tot.done_distance / tot.planned_to_date) * 100)}%"></div></div>` : ""}
         <div class="plan-sum-row"><span>${esc(t("plan.workouts_done"))}</span><b class="num">${tot.past_done} / ${tot.past_count}</b></div>
       </section>` : `<div class="card muted">${esc(t("plan.empty"))}</div>`}
@@ -2225,7 +2225,7 @@ function planTile(p) {
     <span class="num">${STATE_MARK[w.state] && w.state !== "today" ? `${STATE_MARK[w.state]} ` : ""}${esc(w.state === "done" && w.activities?.length ? distance(doneDistance(w), 1) : planWhat(w))}</span></div>`;
   const next = p.next ? `${planDay(p.next.date)}${p.next.time ? ` ${p.next.time}` : ""} · ${KIND_ICON[p.next.kind]} ${p.next.title || t(`plan.kind.${p.next.kind}`)}${planWhat(p.next) ? ` · ${planWhat(p.next)}` : ""}` : "";
   return `<a class="card plan-tile" href="#plan">
-    <div class="goal-tile-head"><span>🗓️ ${esc(t("plan.dash"))}</span>${wk.planned_distance ? `<b class="num">${distance(wk.done_distance, 0)} / ${distance(wk.planned_distance, 0)}</b>` : ""}</div>
+    <div class="goal-tile-head"><span>🗓️ ${esc(t("plan.dash"))}</span>${wk.planned_distance ? `<b class="num">${distance(wk.done_distance)} / ${distance(wk.planned_distance)}</b>` : ""}</div>
     ${wk.planned_distance ? `<div class="goal-bar small"><div style="width:${Math.min(100, (wk.done_distance / wk.planned_distance) * 100)}%"></div></div>` : ""}
     <div class="lbl">${esc(t("plan.dash_today"))}</div>
     ${p.today.length ? p.today.map(line).join("") : `<div class="sub">${esc(t("plan.dash_free"))}</div>`}
