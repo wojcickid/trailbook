@@ -6,6 +6,20 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-11-18
+
+### Added
+- Activity details show what the source knows besides the basics, each only when there is a value:
+  calories, relative effort, grade adjusted pace, best pace / max speed, cadence, steps, power, altitude
+  range, descent, share of unpaved surface, temperature, the description, the gear and, from the Strava
+  archive, the weather. API: `extras` in `GET /api/activity/{id}`.
+- Garmin: training effect (aerobic / anaerobic, with its label), training load, VO2 max, time in
+  heart-rate zones, running dynamics (stride length, ground contact, vertical oscillation), Body Battery
+  change, sweat loss and the place.
+
+### Changed
+- Garmin: the activity summary is kept; activities fetched before get it with the next run.
+
 ## [0.17.1] - 2026-10-27
 
 ### Fixed
@@ -336,7 +350,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - Demo mode with generated, made-up activities.
 - Docker image and Compose file.
 
-[Unreleased]: https://github.com/wojcickid/trailbook/compare/v0.17.1...HEAD
+[Unreleased]: https://github.com/wojcickid/trailbook/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/wojcickid/trailbook/compare/v0.17.1...v0.18.0
 [0.17.1]: https://github.com/wojcickid/trailbook/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/wojcickid/trailbook/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/wojcickid/trailbook/compare/v0.15.1...v0.16.0
