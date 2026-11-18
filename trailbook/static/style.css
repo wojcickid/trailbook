@@ -248,6 +248,17 @@ table.acts { display: none; }
 .stats b { display: block; font-size: 20px; }
 .stats span { font-size: 13px; color: var(--muted); }
 .strava-link { color: var(--strava); font-weight: 700; }
+.extra-line { margin: 6px 0; }
+.extra-desc { white-space: pre-line; margin: 4px 0 12px; }
+.hr-zones { margin: 0 0 14px; }
+.hr-zones h3 { font-size: 13px; font-weight: 600; color: var(--muted); margin: 0 0 6px; }
+.zone-bar { display: flex; gap: 2px; height: 12px; border-radius: 6px; overflow: hidden; }
+.zone-bar span { flex-basis: 0; min-width: 3px; }
+.zone-legend { list-style: none; padding: 0; margin: 8px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 2px 12px; font-size: 14px; }
+.zone-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; }
+/* heart-rate zones: cool to hot, readable in both themes */
+.z1 { background: #8fa3b8; } .z2 { background: #3b82c4; } .z3 { background: #2f9e6b; }
+.z4 { background: #e08a1e; } .z5 { background: #d0432f; }
 
 /* setup wizard */
 .setup h2.option { color: var(--text); font-size: 17px; margin: 28px 0 0; }

@@ -724,12 +724,14 @@ async function showDetail(id, { noMap = false } = {}) {
     <div class="stats num">${tiles.map(([v, k], i) =>
       `<div${i === tiles.length - 1 && tiles.length % 2 ? ' style="grid-column:span 2"' : ""}><b>${esc(v)}</b><span>${esc(t(k))}</span></div>`).join("")}</div>
     ${noMap || !a.distance || a.source === "manual" ? "" : '<div id="detailMap" class="detail-map" hidden></div>'}
+    <div id="detailExtras" data-id="${a.id}"></div>
     ${a.distance && a.group !== "swim" ? '<div id="raceToggle" class="race-toggle"></div>' : ""}
     ${a.source === "manual" ? `<div class="manual-box"><p class="muted">✍ ${esc(t("manual.badge"))}</p>
       <button id="editManual">${esc(t("manual.edit"))}</button> <button class="danger" id="deleteManual">${esc(t("manual.delete"))}</button></div>` : ""}
     ${a.source === "strava" || a.source === "archive" ? `<a class="strava-link" href="https://www.strava.com/activities/${a.id}" target="_blank" rel="noopener">${esc(t("act.view_on_strava"))}</a>` : ""}
   </div>`;
   if (!noMap && a.distance && a.source !== "manual") detailMap(a);
+  if (a.source !== "manual") detailExtras(a);
   raceButton(a);
   $("#editManual")?.addEventListener("click", () => manualForm(a));
   $("#deleteManual")?.addEventListener("click", async () => {
@@ -1133,11 +1135,69 @@ function revealRoute(line) {
   }
 }
 
+// the activity with its route and extras, asked for once however many parts of the details need it
+function fullActivity(a) {
+  a._full ||= api("GET", `/api/activity/${a.id}`).catch((err) => { delete a._full; throw err; });
+  return a._full;
+}
+
+const temperature = (c) => (units === "imperial" ? `${nf(c * 9 / 5 + 32, 0)} °F` : `${nf(c, 0)} °C`);
+const windSpeed = (ms) => (units === "imperial" ? `${nf(ms * 3.6 / KM_PER_MI, 0)} mph` : `${nf(ms * 3.6, 0)} km/h`);
+const strideLength = (m) => (units === "imperial" ? `${nf(m * 3.28084, 1)} ft` : `${nf(m, 2)} m`);
+
+// what the source told besides the basics: more tiles, training effect, heart-rate zones, weather, gear
+async function detailExtras(a) {
+  let x;
+  try { x = (await fullActivity(a)).extras || {}; } catch { return; }
+  const el = $("#detailExtras");
+  if (!el || +el.dataset.id !== a.id) return; // the panel was closed or shows another activity
+  const speedy = a.group === "ride" || SPEED_SPORTS.has(a.sport_type);
+  const tiles = [
+    x.training_effect ? [`${nf(x.training_effect)}${x.anaerobic_effect ? ` / ${nf(x.anaerobic_effect)}` : ""}`,
+      x.training_effect_label ? `act.x.te.${x.training_effect_label}` : "act.x.training_effect"] : null,
+    x.training_load ? [nf(x.training_load, 0), "act.x.training_load"] : null,
+    x.relative_effort ? [nf(x.relative_effort, 0), "act.x.relative_effort"] : null,
+    x.vo2max ? [nf(x.vo2max, 0), "act.x.vo2max"] : null,
+    x.calories ? [`${nf(x.calories, 0)} kcal`, "act.x.calories"] : null,
+    x.gap_speed && a.distance ? [pace(x.gap_speed, 1, a.sport_type, a.group), "act.x.gap"] : null,
+    x.max_speed && a.distance ? [pace(x.max_speed, 1, a.sport_type, a.group), speedy ? "act.x.max_speed" : "act.x.best_pace"] : null,
+    x.cadence ? [`${nf(x.cadence, 0)} ${a.group === "ride" ? "rpm" : "spm"}`, "act.x.cadence"] : null,
+    x.steps ? [nf(x.steps, 0), "act.x.steps"] : null,
+    x.stride_length ? [strideLength(x.stride_length), "act.x.stride"] : null,
+    x.ground_contact ? [`${nf(x.ground_contact, 0)} ms`, "act.x.ground_contact"] : null,
+    x.vertical_oscillation ? [`${nf(x.vertical_oscillation)} cm`, "act.x.vertical"] : null,
+    x.power ? [`${nf(x.power, 0)} W${x.power_weighted ? ` / ${nf(x.power_weighted, 0)} W` : ""}`, x.power_weighted ? "act.x.power_both" : "act.x.power"] : null,
+    x.elevation_low != null && x.elevation_high ? [`${elevation(x.elevation_low).split(" ")[0]}–${elevation(x.elevation_high)}`, "act.x.altitude"] : null,
+    x.elevation_loss && a.group !== "swim" ? [elevation(x.elevation_loss), "act.x.descent"] : null,
+    x.dirt_distance && a.distance ? [`${nf(Math.min(100, x.dirt_distance / a.distance * 100), 0)} %`, "act.x.dirt"] : null,
+    x.temperature ? [temperature(x.temperature), "act.x.temperature"] : null,
+    x.body_battery ? [`${x.body_battery > 0 ? "+" : ""}${nf(x.body_battery, 0)}`, "act.x.body_battery"] : null,
+    x.water ? [`${nf(x.water, 0)} ml`, "act.x.water"] : null,
+  ].filter(Boolean);
+  const zones = x.hr_zones && x.hr_zones.reduce((s, v) => s + v, 0);
+  const w = x.weather || {};
+  const weather = [
+    w.temperature != null ? temperature(w.temperature) : "",
+    w.feels_like != null && Math.round(w.feels_like) !== Math.round(w.temperature) ? t("act.x.feels_like", { t: temperature(w.feels_like) }) : "",
+    w.humidity ? t("act.x.humidity", { n: nf(w.humidity, 0) }) : "",
+    w.wind ? t("act.x.wind", { v: windSpeed(w.wind) }) + (w.gust > w.wind ? ` ${t("act.x.gusts", { v: windSpeed(w.gust) })}` : "") : "",
+  ].filter(Boolean);
+  el.innerHTML = `
+    ${x.location ? `<p class="muted extra-line">📍 ${esc(x.location)}</p>` : ""}
+    ${x.description ? `<p class="extra-desc">${esc(x.description.trim())}</p>` : ""}
+    ${tiles.length ? `<div class="stats num">${tiles.map(([v, k], i) =>
+      `<div${i === tiles.length - 1 && tiles.length % 2 ? ' style="grid-column:span 2"' : ""}><b>${esc(v)}</b><span>${esc(t(k))}</span></div>`).join("")}</div>` : ""}
+    ${zones ? `<div class="hr-zones"><h3>${esc(t("act.x.hr_zones"))}</h3>
+      <div class="zone-bar" role="img" aria-label="${esc(x.hr_zones.map((s, i) => `Z${i + 1} ${duration(Math.round(s))}`).join(", "))}">${x.hr_zones.map((s, i) =>
+        s ? `<span class="z${i + 1}" style="flex-grow:${s}"></span>` : "").join("")}</div>
+      <ul class="zone-legend num">${x.hr_zones.map((s, i) => `<li><i class="z${i + 1}"></i>Z${i + 1} <b>${esc(duration(Math.round(s)))}</b> <span class="muted">${nf(s / zones * 100, 0)} %</span></li>`).join("")}</ul></div>` : ""}
+    ${weather.length ? `<p class="extra-line"><span class="muted">${esc(t("act.x.weather"))}:</span> ${esc(weather.join(", "))}</p>` : ""}
+    ${x.gear ? `<p class="extra-line"><span class="muted">${esc(t("act.x.gear"))}:</span> ${esc(x.gear)}</p>` : ""}`;
+}
+
 // small map of one route in the activity details
 async function detailMap(a) {
-  if (a.summary_polyline === undefined) {
-    a.summary_polyline = (await api("GET", `/api/activity/${a.id}`)).summary_polyline;
-  }
+  if (a.summary_polyline === undefined) a.summary_polyline = (await fullActivity(a)).summary_polyline;
   const el = $("#detailMap");
   if (!a.summary_polyline || !el) { el?.remove(); return; }
   const L = await loadLeaflet();

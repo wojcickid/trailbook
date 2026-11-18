@@ -3,7 +3,7 @@
 from datetime import date, timedelta
 from typing import Any
 
-from . import sports, tracks
+from . import details, sports, tracks
 from .db import Database
 
 
@@ -489,11 +489,15 @@ def activity(db: Database, activity_id: int) -> dict[str, Any] | None:
     with db.connect() as conn:
         row = conn.execute(
             "SELECT id, name, sport_type, start_date_local, distance, moving_time, elapsed_time, "
-            "elevation_gain, average_speed, average_heartrate, max_heartrate, source, summary_polyline "
+            "elevation_gain, average_speed, average_heartrate, max_heartrate, source, summary_polyline, raw "
             "FROM activities WHERE id = ?",
             (activity_id,),
         ).fetchone()
-    return _with_group(dict(row)) if row else None
+    if not row:
+        return None
+    found = dict(row)
+    raw = found.pop("raw")
+    return _with_group(found) | {"extras": details.extras(found["source"], found["sport_type"], raw)}
 
 
 # --- activity calendar -------------------------------------------------------------------------

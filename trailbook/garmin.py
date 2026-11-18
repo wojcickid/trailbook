@@ -10,6 +10,7 @@ activity for its route.
 """
 
 import io
+import json
 import logging
 import shutil
 import threading
@@ -29,6 +30,7 @@ log = logging.getLogger("trailbook.garmin")
 
 ID_BASE = 10**15  # Garmin activity ids live in the same range as Strava's; this keeps them apart
 PAGE = 100  # activities per list request
+RAW_PAGES = 20  # list pages read at most to fill in summaries of activities fetched before 0.18
 ROUTES_PER_RUN = 100  # route files downloaded per run; the rest come with the next runs
 MANUAL_COOLDOWN = 300  # seconds between two runs started with the button
 LOGIN_TTL = 600  # seconds a login waits for its two-factor code
@@ -228,7 +230,7 @@ def to_activity(a: dict[str, Any]) -> dict[str, Any]:
         "summary_polyline": None,
         "gear_id": None,
         "source": "garmin",
-        "raw": None,
+        "raw": json.dumps(a, separators=(",", ":")),
     }
 
 
@@ -403,6 +405,7 @@ class GarminSync:
             if rows:
                 last_day = max(r["start_date_local"] for r in rows)[:10]
                 self.state.replaced = self.db.replace_manual(last_day, sports.group_of)["removed"]
+            self._fill_raw(client)
             self._fetch_routes(client)
             self.state.last_success = self.clock()
         except GarminError as error:
@@ -450,6 +453,24 @@ class GarminSync:
             )
 
         return [r for r in rows if not same(r)]
+
+    def _fill_raw(self, client: Any) -> None:
+        """Activities fetched before Trailbook kept Garmin's summary get it from the list, once."""
+        with self.db.connect() as conn:
+            rows = conn.execute("SELECT id FROM activities WHERE source = 'garmin' AND raw IS NULL")
+            missing = {r[0] for r in rows}
+        start = 0
+        while missing and start < RAW_PAGES * PAGE and not self._stop.is_set():
+            page = client.activities(start, PAGE)
+            found = [(json.dumps(a, separators=(",", ":")), ID_BASE + int(a["activityId"])) for a in page]
+            found = [(raw, i) for raw, i in found if i in missing]
+            if found:
+                with self.db.connect() as conn:
+                    conn.executemany("UPDATE activities SET raw = ? WHERE id = ?", found)
+                missing -= {i for _, i in found}
+            if len(page) < PAGE:
+                break
+            start += PAGE
 
     def _fetch_routes(self, client: Any) -> None:
         skip = set(self.db.get("garmin_no_route", []))
