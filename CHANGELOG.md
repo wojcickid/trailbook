@@ -6,6 +6,23 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-11-24
+
+### Added
+- Goals for every week (Monday–Sunday) or calendar month besides the yearly ones: a fixed distance,
+  time or elevation per sport group. The card shows the current period against an even plan, what is
+  left and needed per day, and the 8 weeks / 6 months before as bars, with how many hit the goal and
+  the streak. They can be shown on the dashboard too. API: `period` in `POST /api/goals`.
+
+### Changed
+- Compose: the container name comes from `TRAILBOOK_CONTAINER`, so a second instance can run on the
+  same host (README: one instance per person).
+- Garmin: each run reads again the activities of the last 7 days, so a distance corrected in Garmin
+  Connect afterwards (e.g. from a treadmill's display) comes through.
+
+### Fixed
+- Garmin: indoor and treadmill walks count as walks, not workouts.
+
 ## [0.18.0] - 2026-11-18
 
 ### Added
