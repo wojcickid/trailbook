@@ -36,6 +36,9 @@ MANUAL_COOLDOWN = 300  # seconds between two runs started with the button
 LOGIN_TTL = 600  # seconds a login waits for its two-factor code
 CATCH_UP = 24 * 3600  # a run is due at start-up when the last good one is older than this
 DEFAULT_HOUR = 5
+REFRESH_DAYS = (
+    7  # activities of the last days are read again: a distance fixed in Garmin Connect comes through
+)
 
 # Garmin activity type keys → Strava sport types (which the rest of Trailbook groups)
 TYPES = {
@@ -50,6 +53,8 @@ TYPES = {
     "walking": "Walk",
     "casual_walking": "Walk",
     "speed_walking": "Walk",
+    "indoor_walking": "Walk",
+    "treadmill_walking": "Walk",
     "hiking": "Hike",
     "cycling": "Ride",
     "road_biking": "Ride",
@@ -208,6 +213,13 @@ def _iso(text: str) -> str:
     return text.strip().replace(" ", "T")[:19]
 
 
+def sport_type_of(type_key: str) -> str:
+    """Strava sport type of a Garmin type key; walks Garmin adds later still count as walks."""
+    if type_key in TYPES:
+        return TYPES[type_key]
+    return "Walk" if "walk" in type_key else "Workout"
+
+
 def to_activity(a: dict[str, Any]) -> dict[str, Any]:
     """A Garmin activity summary as a Trailbook activity row."""
     type_key = (a.get("activityType") or {}).get("typeKey", "")
@@ -216,8 +228,8 @@ def to_activity(a: dict[str, Any]) -> dict[str, Any]:
     moving = int(a.get("movingDuration") or duration)
     return {
         "id": ID_BASE + int(a["activityId"]),
-        "name": a.get("activityName") or TYPES.get(type_key, "Workout"),
-        "sport_type": TYPES.get(type_key, "Workout"),
+        "name": a.get("activityName") or sport_type_of(type_key),
+        "sport_type": sport_type_of(type_key),
         "start_date": _iso(a["startTimeGMT"]) + "Z",
         "start_date_local": _iso(a["startTimeLocal"]),
         "distance": round(distance, 1),
@@ -401,7 +413,10 @@ class GarminSync:
             client.resume()
             new = self._fetch_new(client)
             rows = self._without_duplicates([to_activity(a) for a in new])
-            self.state.added = self.db.upsert_activities(rows)
+            with self.db.connect() as conn:
+                known = {r[0] for r in conn.execute("SELECT id FROM activities WHERE source = 'garmin'")}
+            self.db.upsert_activities(rows)  # the refreshed ones get Garmin's current values
+            self.state.added = sum(r["id"] not in known for r in rows)
             if rows:
                 last_day = max(r["start_date_local"] for r in rows)[:10]
                 self.state.replaced = self.db.replace_manual(last_day, sports.group_of)["removed"]
@@ -420,8 +435,14 @@ class GarminSync:
             self._lock.release()
 
     def _fetch_new(self, client: Any) -> list[dict[str, Any]]:
-        """Activities that started after the boundary, oldest first."""
+        """Activities that started after the boundary, oldest first, and again those of the REFRESH_DAYS
+        before it (never earlier than the Strava history), so later fixes in Garmin Connect come through."""
         since = self.boundary()
+        if since:
+            since = (datetime.fromisoformat(since[:19]) - timedelta(days=REFRESH_DAYS)).isoformat() + "Z"
+            history = self.history_end()
+            if history and history > since:
+                since = history
         found: list[dict[str, Any]] = []
         start = 0
         while not self._stop.is_set():

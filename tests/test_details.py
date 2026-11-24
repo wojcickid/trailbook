@@ -99,13 +99,14 @@ def test_activity_endpoint_has_extras(client):
 
 def test_garmin_keeps_the_summary_and_fills_in_older_ones(app, gclient, fake_garmin):  # noqa: F811
     client = gclient
-    fake_garmin.items = [summary(1, "2026-10-17T09:05:00", calories=500), summary(2, "2026-10-18T09:05:00")]
+    fake_garmin.items = [summary(1, "2026-10-01T09:05:00", calories=500), summary(2, "2026-10-18T09:05:00")]
     connect(client)
     app.state.garmin.run_once()
     first = client.get(f"/api/activity/{garmin.ID_BASE + 9001}").json()
     assert first["extras"]["calories"] == 500
 
-    # an activity fetched by an older version, without the summary, gets it with the next run
+    # an activity fetched by an older version, without the summary, gets it with the next run (one older
+    # than the days read again anyway)
     with app.state.db.connect() as conn:
         conn.execute("UPDATE activities SET raw = NULL WHERE id = ?", (garmin.ID_BASE + 9001,))
     fake_garmin.calls.clear()

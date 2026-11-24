@@ -152,6 +152,8 @@ def test_mapping():
         "WeightTraining"
     )
     assert garmin.to_activity(summary(3, "2026-10-17T21:00:00", 0, "paragliding"))["sport_type"] == "Workout"
+    for kind in ("indoor_walking", "treadmill_walking", "some_new_walking"):  # walks on a treadmill too
+        assert garmin.to_activity(summary(4, "2026-10-17T21:00:00", 3, kind))["sport_type"] == "Walk"
 
 
 def test_route_from_the_original_download():
@@ -191,6 +193,12 @@ def test_connect_with_a_code_then_fetch_after_the_archive(gclient, app, fake_gar
     app.state.garmin.run_once()
     assert app.state.garmin.state.added == 1
     assert [c for c in fake_garmin.calls if c[0] == "file"] == [("file", 9004)]  # only the new route
+
+    # a distance fixed in Garmin Connect within the last week comes through, without counting as new
+    fake_garmin.items[2] = summary(3, "2026-10-18T09:00:00", 8.4)
+    app.state.garmin.run_once()
+    assert app.state.garmin.state.added == 0
+    assert gclient.get(f"/api/activity/{garmin.ID_BASE + 9003}").json()["distance"] == 8400
 
 
 def test_manual_activities_are_replaced_up_to_the_newest_garmin_day(gclient, app, fake_garmin):
