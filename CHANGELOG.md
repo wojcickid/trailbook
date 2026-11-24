@@ -6,6 +6,12 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-11-25
+
+### Added
+- `TRAILBOOK_NAME`: what an instance calls itself in the page – tab title, logo, welcome and the
+  messages that name it. The version in Settings still says Trailbook.
+
 ## [0.19.0] - 2026-11-24
 
 ### Added
