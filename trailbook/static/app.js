@@ -1639,7 +1639,9 @@ function goalValue(v, g, digits = 0) {
   if (g.metric === "elevation") return elevation(v);
   return v > 0 ? distanceOf(v, g.sport_group, digits) : `0 ${g.sport_group === "swim" ? (units === "imperial" ? "yd" : "m") : GOAL_UNITS.distance()}`;
 }
-const goalTitle = (g) => `${GROUP_ICON[g.sport_group]} ${t(`group.${g.sport_group}`)} ${g.year} · ${g.beat_year ? t("goals.beat", { year: g.beat_year }) : t("goals.fixed", { value: goalValue(g.target, g) })}`;
+const goalTitle = (g) => g.period && g.period !== "year"
+  ? `${GROUP_ICON[g.sport_group]} ${t(`group.${g.sport_group}`)} · ${t(`goals.every_${g.period}`, { value: goalValue(g.target, g, 1) })}`
+  : `${GROUP_ICON[g.sport_group]} ${t(`group.${g.sport_group}`)} ${g.year} · ${g.beat_year ? t("goals.beat", { year: g.beat_year }) : t("goals.fixed", { value: goalValue(g.target, g) })}`;
 const goalPct = (g) => (g.target ? Math.floor((g.done / g.target) * 100) : 0);
 function goalBar(g, small = false) {
   const pct = Math.min(100, (g.done / g.target) * 100), plan = Math.min(100, (g.plan_today / g.target) * 100);
@@ -1647,7 +1649,55 @@ function goalBar(g, small = false) {
     <div style="width:${pct}%"></div>${g.day >= 0 && g.remaining_days ? `<span class="mark" style="left:${plan}%" title="${esc(t("goals.plan_today", { value: goalValue(g.plan_today, g) }))}"></span>` : ""}</div>`;
 }
 
+// weekly / monthly goals: the current period against an even plan, then the finished periods as bars
+const periodLabel = (g, start) => {
+  const d = new Date(`${start}T12:00:00`);
+  return g.period === "week" ? d.toLocaleDateString(lang, { day: "numeric", month: "numeric" })
+    : d.toLocaleDateString(lang, { month: "short" }).replace(".", "");
+};
+function periodGoalCard(g) {
+  const v = (x, digits = 0) => goalValue(Math.abs(x), g, digits);
+  const lines = [];
+  if (g.state === "done") lines.push(esc(t("goals.over_by", { value: v(g.done - g.target, 1) })));
+  else {
+    const vsPlan = g.done - g.plan_today;
+    lines.push(esc(t(vsPlan < 0 ? "goals.behind_plan" : "goals.ahead_plan", { value: v(vsPlan, 1) })));
+    lines.push(`<b>${esc(t(`goals.left_${g.period}`, { value: v(g.target - g.done, 1), days: g.remaining_days + 1, n: g.remaining_days + 1 }))}</b>`);
+    if (g.remaining_days > 0) lines.push(esc(t("goals.per_day", { value: v(g.need_per_day, 1) })));
+  }
+  lines.push(esc(t(`goals.hits_${g.period}`, { hits: g.hits, n: g.history.length })) + (g.streak > 1 ? ` · ${esc(t(`goals.streak_${g.period}`, { n: g.streak }))}` : ""));
+  return `<section class="card goal" data-goal="${g.id}">
+    <div class="goal-head"><h2>${esc(goalTitle(g))}</h2><span class="goal-state ${g.state}">${esc(t(`goals.state.${g.state}`))}</span></div>
+    <div class="goal-num num"><b>${esc(goalValue(g.done, g, 1))}</b> / ${esc(goalValue(g.target, g, 1))} <span class="muted">${goalPct(g)}%</span></div>
+    ${goalBar(g)}
+    ${g.remaining_days ? `<div class="muted goal-plan">▲ ${esc(t("goals.plan_today", { value: goalValue(g.plan_today, g, 1) }))}</div>` : ""}
+    <p class="goal-lines">${lines.join("<br>")}</p>
+    <div class="goal-chart" data-chart="${g.id}"></div>
+    <div class="goal-foot"><label class="goal-dash"><input type="checkbox" data-dash="${g.id}" ${g.dashboard ? "checked" : ""}> ${esc(t("goals.on_dashboard"))}</label>
+      <button class="link danger-link" data-del="${g.id}">${esc(t("goals.delete"))}</button></div>
+  </section>`;
+}
+
+function drawPeriodChart(el, g) {
+  const bars = [...g.history.map((h) => ({ ...h, now: false })), { start: g.start, done: g.done, hit: g.done >= g.target, now: true }];
+  const W = Math.max(300, el.clientWidth), H = 150, L = 8, R = 8, T = 16, B = 22;
+  const top = Math.max(g.target, ...bars.map((b) => b.done)) * 1.1 || 1;
+  const slot = (W - L - R) / bars.length, bw = Math.min(34, slot * 0.7);
+  const Y = (v) => H - B - (v / top) * (H - T - B);
+  const every = slot < 44 ? 2 : 1; // labels of every other bar on a phone, always the current one
+  el.innerHTML = `<svg class="goal-svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(goalTitle(g))}">
+    ${bars.map((b, i) => {
+      const x = L + slot * i + (slot - bw) / 2;
+      return `<rect class="bar${b.hit ? " hit" : ""}${b.now ? " now" : ""}" x="${x.toFixed(1)}" y="${Y(b.done).toFixed(1)}" width="${bw.toFixed(1)}" height="${(H - B - Y(b.done)).toFixed(1)}" rx="3"><title>${esc(periodLabel(g, b.start))}: ${esc(goalValue(b.done, g, 1))}</title></rect>
+        ${(bars.length - 1 - i) % every === 0 ? `<text x="${(x + bw / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle">${esc(periodLabel(g, b.start))}</text>` : ""}`;
+    }).join("")}
+    <line class="target" x1="${L}" x2="${W - R}" y1="${Y(g.target)}" y2="${Y(g.target)}"/>
+    <text class="target-lbl" x="${W - R}" y="${Y(g.target) - 4}" text-anchor="end">${esc(goalValue(g.target, g, 1))}</text>
+  </svg>`;
+}
+
 function goalCard(g) {
+  if (g.period && g.period !== "year") return periodGoalCard(g);
   const v = (x, digits = 0) => goalValue(Math.abs(x), g, digits);
   const running = g.day >= 0 && g.remaining_days > 0;
   const lines = [];
@@ -1712,11 +1762,13 @@ async function renderGoals() {
     <div class="grid" style="max-width:860px">
       ${data.goals.length ? data.goals.map(goalCard).join("") : `<div class="card muted">${esc(t("goals.none"))}</div>`}
       <section class="card"><h3>${esc(t("goals.add"))}</h3>
+        <label for="gPeriod">${esc(t("goals.period"))}</label>
+        <select id="gPeriod">${["year", "month", "week"].map((p) => `<option value="${p}">${esc(t(`goals.period.${p}`))}</option>`).join("")}</select>
         <div class="two"><div><label for="gGroup">${esc(t("goals.sport"))}</label><select id="gGroup">${(groups.length ? groups : ["run"]).map((g) => `<option value="${g}">${GROUP_ICON[g]} ${esc(t(`group.${g}`))}</option>`).join("")}</select></div>
-          <div><label for="gYear">${esc(t("goals.year"))}</label><select id="gYear"><option>${thisYear}</option><option>${thisYear + 1}</option></select></div></div>
+          <div id="gYearBox"><label for="gYear">${esc(t("goals.year"))}</label><select id="gYear"><option>${thisYear}</option><option>${thisYear + 1}</option></select></div></div>
         <label for="gMetric">${esc(t("goals.metric"))}</label>
         <select id="gMetric">${["distance", "time", "elevation"].map((m) => `<option value="${m}">${esc(t(`goals.metric.${m}`))}</option>`).join("")}</select>
-        <div class="goal-kind">
+        <div class="goal-kind" id="gKindBox">
           <label><input type="radio" name="gKind" value="beat" checked> ${esc(t("goals.kind_beat"))}</label>
           <label><input type="radio" name="gKind" value="fixed"> ${esc(t("goals.kind_fixed"))}</label>
         </div>
@@ -1726,15 +1778,16 @@ async function renderGoals() {
         <div class="msg bad" id="gMsg"></div>
       </section>
     </div>`;
-  data.goals.forEach((g) => drawGoalChart(view.querySelector(`[data-chart="${g.id}"]`), g));
+  data.goals.forEach((g) => (g.period && g.period !== "year" ? drawPeriodChart : drawGoalChart)(view.querySelector(`[data-chart="${g.id}"]`), g));
   view.querySelectorAll("[data-dash]").forEach((c) => (c.onchange = () => api("PATCH", `/api/goals/${c.dataset.dash}`, { dashboard: c.checked })));
   view.querySelectorAll("[data-del]").forEach((b) => (b.onclick = async () => {
     if (!confirm(t("goals.delete_confirm"))) return;
     await api("DELETE", `/api/goals/${b.dataset.del}`);
     renderGoals();
   }));
-  const group = $("#gGroup"), year = $("#gYear"), metric = $("#gMetric"), beat = $("#gBeat");
-  const kind = () => view.querySelector("[name=gKind]:checked").value;
+  const group = $("#gGroup"), year = $("#gYear"), metric = $("#gMetric"), beat = $("#gBeat"), period = $("#gPeriod");
+  const yearly = () => period.value === "year";
+  const kind = () => (yearly() ? view.querySelector("[name=gKind]:checked").value : "fixed");
   const fill = () => {
     const sample = { sport_group: group.value, metric: metric.value };
     // newest first (object keys that look like numbers come out in ascending order)
@@ -1745,15 +1798,17 @@ async function renderGoals() {
     const previous = years.find(([y]) => +y < +year.value); // by default the year before
     if (previous) beat.value = previous[0];
     $("#gValueLbl").textContent = t("goals.value", { unit: metric.value === "distance" && group.value === "swim" ? (units === "imperial" ? "yd" : "m") : GOAL_UNITS[metric.value]() });
+    $("#gYearBox").hidden = $("#gKindBox").hidden = !yearly();
     $("#gBeatBox").hidden = kind() !== "beat";
     $("#gFixedBox").hidden = kind() !== "fixed";
   };
-  [group, year, metric].forEach((el) => (el.onchange = fill));
+  [group, year, metric, period].forEach((el) => (el.onchange = fill));
   view.querySelectorAll("[name=gKind]").forEach((r) => (r.onchange = fill));
   if (groups.includes("run")) group.value = "run";
+  else if (groups.includes("walk")) group.value = "walk";
   fill();
   $("#gAdd").onclick = async () => {
-    const body = { sport_group: group.value, year: +year.value, metric: metric.value };
+    const body = { sport_group: group.value, year: +year.value, metric: metric.value, period: period.value };
     if (kind() === "beat") {
       if (!beat.value) { $("#gMsg").textContent = t("goals.invalid"); return; }
       body.beat_year = +beat.value;
@@ -1774,9 +1829,13 @@ async function renderGoalTiles() {
   const box = $("#goalTiles");
   if (!box) return;
   const thisYear = new Date().getFullYear();
-  const list = (await api("GET", "/api/goals")).goals.filter((g) => g.year === thisYear && g.dashboard);
+  const list = (await api("GET", "/api/goals")).goals.filter((g) => g.dashboard && (g.period !== "year" || g.year === thisYear));
   if (!list.length || !$("#goalTiles")) return;
-  box.innerHTML = list.map((g) => `<a class="card goal-tile" href="#goals">
+  box.innerHTML = list.map((g) => g.period !== "year" ? `<a class="card goal-tile" href="#goals">
+      <div class="goal-tile-head"><span>🎯 ${GROUP_ICON[g.sport_group]} ${esc(t(`goals.dash_${g.period}`))} · ${esc(goalValue(g.target, g, 1))}</span>
+        <b class="num">${esc(goalValue(g.done, g, 1))}</b></div>
+      ${goalBar(g, true)}
+      <div class="sub">${esc(t(`goals.state.${g.state}`))}${g.state !== "done" ? ` · ${esc(t(`goals.left_${g.period}`, { value: goalValue(g.target - g.done, g, 1), days: g.remaining_days + 1, n: g.remaining_days + 1 }))}` : ""}</div></a>` : `<a class="card goal-tile" href="#goals">
       <div class="goal-tile-head"><span>🎯 ${esc(t("goals.dash", { year: g.year }))} · ${GROUP_ICON[g.sport_group]} ${esc(g.beat_year ? t("goals.beat", { year: g.beat_year }) : goalValue(g.target, g))}</span>
         <b class="num">${goalPct(g)}%</b></div>
       ${goalBar(g, true)}

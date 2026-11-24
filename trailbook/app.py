@@ -416,17 +416,31 @@ def create_app(
         metric: str = "distance"
         target: float | None = Field(default=None, gt=0, lt=1e9)  # metres or seconds
         beat_year: int | None = None
+        period: str = "year"  # or every "month" / "week": then a fixed target only
 
     @app.get("/api/goals")
     def get_goals() -> dict[str, Any]:
-        """Yearly goals with progress, plan for today and projection; yearly totals to pick a year to beat."""
+        """Goals with progress: yearly ones with plan for today and projection, weekly and monthly ones with
+        the current period and the finished ones before it; yearly totals to pick a year to beat."""
         return stats.goals(db)
 
     @app.post("/api/goals")
     def add_goal(body: GoalIn) -> dict[str, Any]:
-        """A yearly goal: a fixed target, or "beat year X" (the target is that year's total)."""
-        if body.sport_group not in sports.NAMES or body.metric not in stats.GOAL_METRICS:
+        """A yearly goal: a fixed target, or "beat year X" (the target is that year's total); or a fixed
+        target for every week (Monday–Sunday) or calendar month."""
+        if (
+            body.sport_group not in sports.NAMES
+            or body.metric not in stats.GOAL_METRICS
+            or body.period not in stats.GOAL_PERIODS
+        ):
             raise HTTPException(422, {"code": "invalid"})
+        if body.period != "year":
+            if body.target is None or body.beat_year is not None:
+                raise HTTPException(422, {"code": "target"})
+            goal_id = db.add_goal(
+                body.sport_group, date.today().year, body.metric, body.target, None, body.period
+            )
+            return {"id": goal_id}
         if not 2000 <= body.year <= date.today().year + 1:
             raise HTTPException(422, {"code": "year"})
         if (body.target is None) == (body.beat_year is None):

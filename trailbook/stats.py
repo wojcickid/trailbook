@@ -992,9 +992,98 @@ def goal_progress(db: Database, goal: dict[str, Any], today: date | None = None)
     }
 
 
+# --- weekly and monthly goals: the same target every week (Monday–Sunday) or calendar month ----------
+
+GOAL_PERIODS = ("year", "month", "week")
+PERIOD_HISTORY = {"week": 8, "month": 6}  # finished periods shown next to the current one
+
+
+def _period_start(period: str, day: date) -> date:
+    return day - timedelta(days=day.weekday()) if period == "week" else day.replace(day=1)
+
+
+def _period_after(period: str, start: date) -> date:
+    if period == "week":
+        return start + timedelta(days=7)
+    return date(start.year + start.month // 12, start.month % 12 + 1, 1)
+
+
+def _period_before(period: str, start: date) -> date:
+    return _period_start(period, start - timedelta(days=1))
+
+
+def period_goal_progress(db: Database, goal: dict[str, Any], today: date | None = None) -> dict[str, Any]:
+    """Where a weekly or monthly goal stands: done in the current period against an even plan, what is
+    needed per day for the rest of it, and the finished periods before it (hit or not, the streak)."""
+    today = today or date.today()
+    period, group, metric, target = goal["period"], goal["sport_group"], goal["metric"], goal["target"]
+    start = _period_start(period, today)
+    end = _period_after(period, start)
+    starts = [start]
+    for _ in range(PERIOD_HISTORY[period]):
+        starts.insert(0, _period_before(period, starts[0]))
+
+    where, params = sports.sql_filter(group)
+    per_day: dict[str, float] = {}
+    with db.connect() as conn:
+        for day_iso, value in conn.execute(
+            f"SELECT substr(start_date_local, 1, 10), SUM({GOAL_METRICS[metric]}) FROM activities "
+            f"WHERE {where} AND start_date_local >= ? AND start_date_local < ? GROUP BY 1",
+            (*params, starts[0].isoformat(), end.isoformat()),
+        ):
+            per_day[day_iso] = value or 0.0
+
+    def total(a: date, b: date) -> float:
+        return round(sum(v for d, v in per_day.items() if a.isoformat() <= d < b.isoformat()), 1)
+
+    history = [
+        {"start": s.isoformat(), "done": (d := total(s, _period_after(period, s))), "hit": d >= target}
+        for s in starts[:-1]
+    ]
+    days = (end - start).days
+    day = (today - start).days  # index of today within the period
+    done = total(start, end)
+    plan_today = target * (day + 1) / days
+    plan_yesterday = target * day / days
+    if done >= target:
+        state = "done"
+    elif done >= plan_today:
+        state = "on_track"
+    elif done >= plan_yesterday:
+        state = "close"  # on plan once today's share is done
+    else:
+        state = "behind"
+    streak = int(done >= target)
+    for h in reversed(history):
+        if not h["hit"]:
+            break
+        streak += 1
+    return {
+        **goal,
+        "start": start.isoformat(),
+        "end": (end - timedelta(days=1)).isoformat(),
+        "done": done,
+        "day": day,
+        "days": days,
+        "plan_today": plan_today,
+        "remaining_days": days - 1 - day,
+        "need_per_day": max(0.0, target - done) / (days - day),
+        "days_done": [
+            total(start + timedelta(days=i), start + timedelta(days=i + 1)) for i in range(day + 1)
+        ],
+        "state": state,
+        "history": history,
+        "hits": sum(h["hit"] for h in history),
+        "streak": streak,
+    }
+
+
 def goals(db: Database, today: date | None = None) -> dict[str, Any]:
     return {
-        "goals": [goal_progress(db, g, today) for g in db.goals()],
+        "goals": [
+            goal_progress(db, g, today) if g["period"] == "year" else period_goal_progress(db, g, today)
+            for g in db.goals()
+        ],
         "year_totals": year_totals(db),
     }
 

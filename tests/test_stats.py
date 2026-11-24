@@ -594,3 +594,49 @@ def test_month_to_date_against_the_previous_month(tmp_path):
     assert m["previous_month"]["distance"] == 48000
     # January compares with December of the year before
     assert stats.dashboard(db, "run", today=date(2027, 1, 5))["month"]["previous_month_start"] == "2026-12-01"
+
+
+def test_weekly_and_monthly_goal_progress(tmp_path):
+    db = Database(tmp_path / "t.db")
+    walk = lambda i, day, km: _run(i, day, km * 1000, km * 720, sport="Walk")  # noqa: E731
+    db.upsert_activities(
+        [
+            walk(1, "2026-11-23", 3),  # this week: Monday 23 November
+            walk(2, "2026-11-24", 2),
+            walk(3, "2026-11-17", 10),  # last week: hit
+            walk(4, "2026-11-12", 6),  # the week before: missed
+            walk(5, "2026-10-05", 40),
+            _run(6, "2026-11-24", 8000, 2400),  # another group
+        ]
+    )
+    today = date(2026, 11, 25)  # a Wednesday
+    goal = {"id": 1, "sport_group": "walk", "year": 2026, "metric": "distance", "target": 10000.0}
+    week = stats.period_goal_progress(db, {**goal, "period": "week", "beat_year": None}, today)
+    assert week["start"] == "2026-11-23" and week["end"] == "2026-11-29" and week["day"] == 2
+    assert week["done"] == 5000 and week["days_done"] == [3000, 2000, 0]
+    assert week["plan_today"] == pytest.approx(10000 * 3 / 7) and week["state"] == "on_track"
+    assert week["need_per_day"] == pytest.approx(5000 / 5) and week["remaining_days"] == 4
+    assert len(week["history"]) == 8 and week["history"][-1] == {
+        "start": "2026-11-16",
+        "done": 10000,
+        "hit": True,
+    }
+    assert (
+        week["history"][-2]["done"] == 6000 and week["hits"] == 2 and week["streak"] == 1
+    )  # 5 Oct week hit too
+    behind = stats.period_goal_progress(db, {**week, "target": 20000.0}, today)
+    assert behind["state"] == "behind"  # 5 km < 20 × 2/7
+    close = stats.period_goal_progress(db, {**week, "target": 14000.0}, today)
+    assert close["state"] == "close"  # 5 km < 6 km planned by tonight, ≥ 4 km by last night
+
+    month = stats.period_goal_progress(db, {**goal, "period": "month", "target": 5000.0}, today)
+    assert month["start"] == "2026-11-01" and month["end"] == "2026-11-30" and month["days"] == 30
+    assert month["done"] == 21000 and month["state"] == "done" and month["need_per_day"] == 0
+    assert [h["start"] for h in month["history"]][-2:] == ["2026-09-01", "2026-10-01"]
+    assert month["history"][-1]["done"] == 40000 and month["streak"] == 2  # October and November
+    hours = stats.period_goal_progress(
+        db, {**goal, "period": "month", "metric": "time", "target": 3600.0}, today
+    )
+    assert hours["done"] == 21 * 720
+    december = stats.period_goal_progress(db, {**goal, "period": "month"}, date(2026, 12, 31))
+    assert december["start"] == "2026-12-01" and december["days"] == 31 and december["remaining_days"] == 0

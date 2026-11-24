@@ -381,6 +381,9 @@ button.version-link:hover { color: var(--accent); }
 .goal-svg polyline.beat { stroke: var(--warn); stroke-dasharray: 6 4; stroke-width: 2; opacity: .8; }
 .goal-svg line.proj { stroke: var(--accent); stroke-dasharray: 6 4; stroke-width: 2; }
 .goal-svg circle.now { fill: var(--accent); }
+.goal-svg rect.bar { fill: var(--line); }
+.goal-svg rect.bar.hit { fill: var(--accent); opacity: .55; }
+.goal-svg rect.bar.now { fill: var(--accent); opacity: 1; }
 .goal-legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; margin: 6px 0 8px; }
 .goal-legend .now, .goal-legend .proj { color: var(--accent); }
 .goal-legend .plan { color: var(--muted); }

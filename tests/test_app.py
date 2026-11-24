@@ -324,6 +324,14 @@ def test_goals_endpoints(client):
     assert client.patch("/api/goals/999", json={"dashboard": True}).status_code == 404
     assert client.delete(f"/api/goals/{goals[0]['id']}").status_code == 200
     assert len(client.get("/api/goals").json()["goals"]) == 1
+    # every week / month: a fixed target only, listed before the yearly ones
+    assert post(period="week", target=20000, sport_group="walk", year=1990).status_code == 200
+    assert post(period="month", metric="time", target=36000).status_code == 200
+    assert post(period="week", beat_year=last_year).json()["detail"]["code"] == "target"
+    assert post(period="day", target=1000).json()["detail"]["code"] == "invalid"
+    week, month, year = client.get("/api/goals").json()["goals"]
+    assert (week["period"], month["period"], year["period"]) == ("week", "month", "year")
+    assert week["year"] == this_year and len(week["history"]) == 8 and "streak" in month
     client.post("/api/reset")
     assert client.get("/api/goals").json()["goals"] == []
 

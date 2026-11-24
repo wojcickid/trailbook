@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 ACTIVITY_COLUMNS = (
     "id",
@@ -141,6 +141,9 @@ class Database:
                     );
                     """
                 )
+            # goals for every week or month besides the yearly ones (their year is when they were set)
+            if version < 7 and "period" not in {r[1] for r in conn.execute("PRAGMA table_info(goals)")}:
+                conn.execute("ALTER TABLE goals ADD COLUMN period TEXT NOT NULL DEFAULT 'year'")
             conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
     # --- settings -----------------------------------------------------------------------------
@@ -291,15 +294,28 @@ class Database:
 
     def goals(self) -> list[dict[str, Any]]:
         with self.connect() as conn:
-            return [dict(r) for r in conn.execute("SELECT * FROM goals ORDER BY year DESC, id")]
+            return [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT * FROM goals ORDER BY "
+                    "CASE period WHEN 'week' THEN 0 WHEN 'month' THEN 1 ELSE 2 END, year DESC, id"
+                )
+            ]
 
     def add_goal(
-        self, sport_group: str, year: int, metric: str, target: float | None, beat_year: int | None
+        self,
+        sport_group: str,
+        year: int,
+        metric: str,
+        target: float | None,
+        beat_year: int | None,
+        period: str = "year",
     ) -> int:
         with self.connect() as conn:
             cur = conn.execute(
-                "INSERT INTO goals (sport_group, year, metric, target, beat_year) VALUES (?, ?, ?, ?, ?)",
-                (sport_group, year, metric, target, beat_year),
+                "INSERT INTO goals (sport_group, year, metric, target, beat_year, period) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (sport_group, year, metric, target, beat_year, period),
             )
             return cur.lastrowid
 
