@@ -83,7 +83,7 @@ and set `TRAILBOOK_PORT`.
 
 One instance shows one athlete. For another person, clone the repository into a second directory and give
 its `.env` its own `COMPOSE_PROJECT_NAME` (which also names the data volume), `TRAILBOOK_CONTAINER` and
-`TRAILBOOK_PORT`.
+`TRAILBOOK_PORT` – and, if you like, its own `TRAILBOOK_NAME`.
 
 ## Loading your activities
 
@@ -185,6 +185,7 @@ All settings are optional environment variables (see `.env.example`):
 |---|---|---|
 | `TRAILBOOK_PORT` | `8090` | Port on the host (Compose). |
 | `TRAILBOOK_CONTAINER` | `trailbook` | Container name (Compose); change it for a second instance. |
+| `TRAILBOOK_NAME` | `Trailbook` | What the instance calls itself in the page: tab title, logo, welcome and messages. |
 | `TRAILBOOK_PUBLIC_URL` | – | Public address, needed behind a reverse proxy, e.g. `https://trailbook.example.com`. |
 | `TRAILBOOK_SYNC_INTERVAL` | `3600` | Seconds between synchronisations (minimum 300). |
 | `TRAILBOOK_DEMO` | – | `1` starts with demo data instead of the wizard. |

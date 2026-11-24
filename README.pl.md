@@ -81,7 +81,7 @@ i ustaw `TRAILBOOK_PORT`.
 
 Jedna instancja pokazuje jedną osobę. Dla kolejnej sklonuj repozytorium do drugiego katalogu i daj jej `.env`
 własne `COMPOSE_PROJECT_NAME` (od niego zależy też nazwa wolumenu z danymi), `TRAILBOOK_CONTAINER`
-i `TRAILBOOK_PORT`.
+i `TRAILBOOK_PORT`, a jeśli chcesz, także własne `TRAILBOOK_NAME`.
 
 ## Wczytanie aktywności
 
@@ -183,6 +183,7 @@ Wszystkie ustawienia to opcjonalne zmienne środowiskowe (zob. `.env.example`):
 |---|---|---|
 | `TRAILBOOK_PORT` | `8090` | Port na hoście (Compose). |
 | `TRAILBOOK_CONTAINER` | `trailbook` | Nazwa kontenera (Compose); zmień dla drugiej instancji. |
+| `TRAILBOOK_NAME` | `Trailbook` | Jak instancja nazywa się na stronie: tytuł karty, logo, powitanie i komunikaty. |
 | `TRAILBOOK_PUBLIC_URL` | – | Adres publiczny, potrzebny za reverse proxy, np. `https://trailbook.example.com`. |
 | `TRAILBOOK_SYNC_INTERVAL` | `3600` | Sekundy między synchronizacjami (minimum 300). |
 | `TRAILBOOK_DEMO` | – | `1` uruchamia z danymi demo zamiast kreatora. |

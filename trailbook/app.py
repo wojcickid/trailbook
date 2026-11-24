@@ -1,5 +1,6 @@
 """HTTP API, Strava OAuth flow and the single-page frontend."""
 
+import html
 import logging
 import secrets
 import tempfile
@@ -841,7 +842,13 @@ def create_app(
         return response
 
     # the version in asset URLs makes every release a new address, so nothing stale is reused
-    page = (STATIC / "index.html").read_text(encoding="utf-8").replace("{{version}}", __version__)
+    # and the instance's own name (TRAILBOOK_NAME) where the page names itself
+    page = (
+        (STATIC / "index.html")
+        .read_text(encoding="utf-8")
+        .replace("{{version}}", __version__)
+        .replace("{{name}}", html.escape(config.name))
+    )
 
     @app.get("/", include_in_schema=False)
     def index() -> HTMLResponse:

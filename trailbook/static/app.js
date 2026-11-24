@@ -10,9 +10,18 @@ let units = "metric";
 
 // ---------- i18n ----------
 
+const PROGRAM_KEYS = ["set.version", "garmin.unavailable", "setup.howto.name"];
+
 async function loadLanguage(code) {
   lang = code;
   strings = await (await fetch(`/static/i18n/${code}.json?v=${document.documentElement.dataset.version}`)).json();
+  // an instance with its own name (TRAILBOOK_NAME) uses it in the texts – except where the program is meant
+  const name = document.documentElement.dataset.name;
+  if (name && name !== "Trailbook") {
+    for (const [key, text] of Object.entries(strings)) {
+      if (!PROGRAM_KEYS.includes(key)) strings[key] = text.replaceAll("Trailbook", name);
+    }
+  }
   document.documentElement.lang = code;
   document.querySelectorAll("[data-i18n]").forEach((el) => (el.textContent = t(el.dataset.i18n)));
 }

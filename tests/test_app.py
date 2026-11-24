@@ -169,12 +169,25 @@ def test_changelog(client):
     assert f"## [{__version__}]" in text
 
 
+def test_instance_name(tmp_path, fake_strava, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from trailbook.app import create_app
+    from trailbook.config import Config
+
+    monkeypatch.setenv("TRAILBOOK_NAME", "Fit<Pati>")
+    monkeypatch.setenv("TRAILBOOK_DATA_DIR", str(tmp_path))
+    page = TestClient(create_app(Config.from_env(), client_factory=fake_strava)).get("/").text
+    assert "<title>Fit&lt;Pati&gt;</title>" in page and 'data-name="Fit&lt;Pati&gt;"' in page
+    assert "{{name}}" not in page
+
+
 def test_frontend_and_health(client):
     from trailbook import __version__
 
     assert client.get("/healthz").json() == {"status": "ok"}
     page = client.get("/")
-    assert "Trailbook" in page.text and page.headers["cache-control"] == "no-cache"
+    assert "<title>Trailbook</title>" in page.text and page.headers["cache-control"] == "no-cache"
     # each release gets new asset URLs, and assets are revalidated, so phones never keep stale files
     assert (
         f"/static/app.js?v={__version__}" in page.text and f"/static/style.css?v={__version__}" in page.text
