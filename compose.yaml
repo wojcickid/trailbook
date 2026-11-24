@@ -2,7 +2,7 @@ services:
   trailbook:
     build: .
     image: trailbook:latest
-    container_name: trailbook
+    container_name: ${TRAILBOOK_CONTAINER:-trailbook}
     restart: unless-stopped
     ports:
       - "${TRAILBOOK_PORT:-8090}:8080"

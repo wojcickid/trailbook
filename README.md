@@ -81,6 +81,10 @@ docker compose up -d
 Open <http://localhost:8090> and choose how to load your activities. To use another port, copy `.env.example` to `.env`
 and set `TRAILBOOK_PORT`.
 
+One instance shows one athlete. For another person, clone the repository into a second directory and give
+its `.env` its own `COMPOSE_PROJECT_NAME` (which also names the data volume), `TRAILBOOK_CONTAINER` and
+`TRAILBOOK_PORT`.
+
 ## Loading your activities
 
 ### Option 1: Strava archive (free)
@@ -180,6 +184,7 @@ All settings are optional environment variables (see `.env.example`):
 | Variable | Default | Description |
 |---|---|---|
 | `TRAILBOOK_PORT` | `8090` | Port on the host (Compose). |
+| `TRAILBOOK_CONTAINER` | `trailbook` | Container name (Compose); change it for a second instance. |
 | `TRAILBOOK_PUBLIC_URL` | – | Public address, needed behind a reverse proxy, e.g. `https://trailbook.example.com`. |
 | `TRAILBOOK_SYNC_INTERVAL` | `3600` | Seconds between synchronisations (minimum 300). |
 | `TRAILBOOK_DEMO` | – | `1` starts with demo data instead of the wizard. |

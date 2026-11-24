@@ -79,6 +79,10 @@ docker compose up -d
 Otwórz <http://localhost:8090> i wybierz, jak wczytać aktywności. Inny port: skopiuj `.env.example` do `.env`
 i ustaw `TRAILBOOK_PORT`.
 
+Jedna instancja pokazuje jedną osobę. Dla kolejnej sklonuj repozytorium do drugiego katalogu i daj jej `.env`
+własne `COMPOSE_PROJECT_NAME` (od niego zależy też nazwa wolumenu z danymi), `TRAILBOOK_CONTAINER`
+i `TRAILBOOK_PORT`.
+
 ## Wczytanie aktywności
 
 ### Opcja 1: archiwum Stravy (za darmo)
@@ -178,6 +182,7 @@ Wszystkie ustawienia to opcjonalne zmienne środowiskowe (zob. `.env.example`):
 | Zmienna | Domyślnie | Opis |
 |---|---|---|
 | `TRAILBOOK_PORT` | `8090` | Port na hoście (Compose). |
+| `TRAILBOOK_CONTAINER` | `trailbook` | Nazwa kontenera (Compose); zmień dla drugiej instancji. |
 | `TRAILBOOK_PUBLIC_URL` | – | Adres publiczny, potrzebny za reverse proxy, np. `https://trailbook.example.com`. |
 | `TRAILBOOK_SYNC_INTERVAL` | `3600` | Sekundy między synchronizacjami (minimum 300). |
 | `TRAILBOOK_DEMO` | – | `1` uruchamia z danymi demo zamiast kreatora. |
