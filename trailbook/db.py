@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 ACTIVITY_COLUMNS = (
     "id",
@@ -144,6 +144,25 @@ class Database:
             # goals for every week or month besides the yearly ones (their year is when they were set)
             if version < 7 and "period" not in {r[1] for r in conn.execute("PRAGMA table_info(goals)")}:
                 conn.execute("ALTER TABLE goals ADD COLUMN period TEXT NOT NULL DEFAULT 'year'")
+            if version < 8:
+                # weigh-ins from Garmin Connect (a smart scale or entered in the app); masses in kg
+                conn.executescript(
+                    """
+                    CREATE TABLE IF NOT EXISTS weights (
+                        id          INTEGER PRIMARY KEY,  -- Garmin's samplePk
+                        date        TEXT NOT NULL,        -- local day, YYYY-MM-DD
+                        time        INTEGER NOT NULL,     -- UTC, ms since 1970
+                        weight      REAL NOT NULL,
+                        bmi         REAL,
+                        body_fat    REAL,                 -- %
+                        body_water  REAL,                 -- %
+                        muscle_mass REAL,
+                        bone_mass   REAL,
+                        source      TEXT
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_weights_date ON weights(date);
+                    """
+                )
             conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
     # --- settings -----------------------------------------------------------------------------
@@ -454,8 +473,50 @@ class Database:
         with self.connect() as conn:
             conn.execute("DELETE FROM garmin_templates WHERE hash = ?", (template,))
 
+    # --- weigh-ins ----------------------------------------------------------------------------
+
+    def replace_weights(self, since: str, rows: list[dict[str, Any]]) -> int:
+        """Weigh-ins from ``since`` (a day) as they are now: new ones added, changed ones updated, the ones
+        deleted at the source removed. Returns how many are new."""
+        columns = (
+            "id",
+            "date",
+            "time",
+            "weight",
+            "bmi",
+            "body_fat",
+            "body_water",
+            "muscle_mass",
+            "bone_mass",
+            "source",
+        )
+        with self.connect() as conn:
+            known = {r[0] for r in conn.execute("SELECT id FROM weights WHERE date >= ?", (since,))}
+            ids = {r["id"] for r in rows}
+            conn.executemany("DELETE FROM weights WHERE id = ?", [(i,) for i in known - ids])
+            placeholders = ", ".join("?" * len(columns))
+            conn.executemany(
+                f"INSERT OR REPLACE INTO weights ({', '.join(columns)}) VALUES ({placeholders})",
+                [tuple(r.get(c) for c in columns) for r in rows],
+            )
+        return len(ids - known)
+
+    def weights(self, since: str | None = None) -> list[dict[str, Any]]:
+        with self.connect() as conn:
+            return [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT * FROM weights WHERE date >= ? ORDER BY time", (since or "0000-00-00",)
+                )
+            ]
+
+    def last_weight_day(self) -> str | None:
+        with self.connect() as conn:
+            return conn.execute("SELECT MAX(date) FROM weights").fetchone()[0]
+
     def clear_activities(self) -> None:
         with self.connect() as conn:
+            conn.execute("DELETE FROM weights")
             conn.execute("DELETE FROM activities")
             conn.execute("DELETE FROM races")
             conn.execute("DELETE FROM goals")

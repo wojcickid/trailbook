@@ -1,6 +1,6 @@
 import io
 import zipfile
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -48,6 +48,7 @@ class FakeGarmin:
     """Stands in for GarminClient: activities newest first, records calls."""
 
     items: list[dict[str, Any]] = []
+    weights: list[dict[str, Any]] = []  # weigh-ins as Garmin gives them
     needs_code = False
     fail: str | None = None  # error code raised by the next call
     calls: list[tuple] = []
@@ -84,6 +85,10 @@ class FakeGarmin:
         FakeGarmin.calls.append(("list", start, limit))
         items = sorted(FakeGarmin.items, key=lambda a: a["startTimeGMT"], reverse=True)
         return items[start : start + limit]
+
+    def body_composition(self, start, end):
+        FakeGarmin.calls.append(("weights", start, end))
+        return [w for w in FakeGarmin.weights if start <= w["calendarDate"] <= end]
 
     def original_file(self, activity_id):
         FakeGarmin.calls.append(("file", activity_id))
@@ -123,6 +128,7 @@ class FakeGarmin:
 @pytest.fixture
 def fake_garmin():
     FakeGarmin.items, FakeGarmin.needs_code, FakeGarmin.fail, FakeGarmin.calls = [], False, None, []
+    FakeGarmin.weights = []
     FakeGarmin.library, FakeGarmin.calendar, FakeGarmin.fail_on = {}, {}, {}
     return FakeGarmin
 
@@ -303,3 +309,45 @@ def test_next_run_is_at_the_hour_in_the_athletes_time_zone(tmp_path, fake_garmin
     sync.state.last_success = at(2026, 10, 16, 3, 0)
     sync.clock = lambda: at(2026, 10, 17, 12, 0)
     assert sync.due_at_start()  # more than a day without a good run
+
+
+def weigh_in(pk: int, day: str, kg: float, fat: float | None = 20.0) -> dict[str, Any]:
+    return {
+        "samplePk": pk,
+        "calendarDate": day,
+        "timestampGMT": int(datetime.fromisoformat(f"{day}T05:00:00").timestamp() * 1000),
+        "weight": kg * 1000,
+        "bmi": 24.1,
+        "bodyFat": fat,
+        "bodyWater": 55.0,
+        "muscleMass": 33000,
+        "boneMass": 3500,
+        "sourceType": "INDEX_SCALE",
+    }
+
+
+def test_weigh_ins_whole_history_then_recent_days(gclient, app, fake_garmin):
+    connect(gclient)
+    today = datetime.now().date()
+    day = lambda n: (today - timedelta(days=n)).isoformat()  # noqa: E731
+    fake_garmin.weights = [weigh_in(1, day(400), 80), weigh_in(2, day(10), 78.4), weigh_in(3, day(1), 78)]
+    app.state.garmin.run_once()
+    assert app.state.garmin.state.weights == 3 and app.state.garmin.state.error is None
+    assert ("weights", "2000-01-01", (today + timedelta(days=1)).isoformat()) in fake_garmin.calls
+    rows = app.state.db.weights()
+    assert (
+        [r["weight"] for r in rows] == [80, 78.4, 78]
+        and rows[-1]["muscle_mass"] == 33
+        and rows[-1]["bone_mass"] == 3.5
+    )
+    assert rows[-1]["body_fat"] == 20 and rows[-1]["source"] == "INDEX_SCALE"
+
+    # later: only the last 30 days before the newest are asked for; one deleted in Garmin goes away here too
+    fake_garmin.calls.clear()
+    fake_garmin.weights = [weigh_in(1, day(400), 80), weigh_in(3, day(1), 78.2), weigh_in(4, day(0), 77.9)]
+    app.state.garmin.run_once()
+    assert ("weights", day(31), (today + timedelta(days=1)).isoformat()) in fake_garmin.calls
+    assert app.state.garmin.state.weights == 1
+    assert [r["weight"] for r in app.state.db.weights()] == [80, 78.2, 77.9]
+    assert gclient.get("/api/status").json()["garmin"]["weights"] == 1
+    assert garmin.to_weight({"samplePk": 5, "calendarDate": day(0), "weight": None}) is None

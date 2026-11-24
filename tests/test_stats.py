@@ -640,3 +640,45 @@ def test_weekly_and_monthly_goal_progress(tmp_path):
     assert hours["done"] == 21 * 720
     december = stats.period_goal_progress(db, {**goal, "period": "month"}, date(2026, 12, 31))
     assert december["start"] == "2026-12-01" and december["days"] == 31 and december["remaining_days"] == 0
+
+
+def test_weight_trend_and_changes(tmp_path):
+    db = Database(tmp_path / "t.db")
+    assert stats.weight(db)["latest"] is None
+    row = lambda i, day, kg, hour=5: {  # noqa: E731
+        "id": i,
+        "date": day,
+        "time": int(date.fromisoformat(day).toordinal() * 86400000 + hour * 3600000),
+        "weight": kg,
+    }
+    db.replace_weights(
+        "0000-00-00",
+        [
+            row(1, "2026-10-01", 80.0),
+            row(2, "2026-10-20", 79.0),
+            row(3, "2026-11-10", 78.0),
+            row(4, "2026-11-14", 77.0),
+            row(5, "2026-11-17", 76.0),  # the last of the day counts
+            row(6, "2026-11-17", 76.6, hour=20),
+        ],
+    )
+    w = stats.weight(db, 90, date(2026, 11, 20))
+    assert [d["date"] for d in w["days"]] == [
+        "2026-10-01",
+        "2026-10-20",
+        "2026-11-10",
+        "2026-11-14",
+        "2026-11-17",
+    ]
+    assert w["latest"]["weight"] == 76.6 and w["count"] == 5 and w["first"] == "2026-10-01"
+    assert w["days"][-1]["trend"] == pytest.approx((77.0 + 76.6) / 2)  # 14 and 17 Nov are within 7 days
+    assert w["change_7"] == pytest.approx(76.8 - 78.0)  # vs the trend on 10 Nov
+    assert w["change_30"] == pytest.approx(76.8 - 80.0)  # 20 Oct is less than 30 days back: 1 Oct
+    assert [d["date"] for d in stats.weight(db, 30, date(2026, 11, 20))["days"]] == [
+        "2026-11-10",
+        "2026-11-14",
+        "2026-11-17",
+    ]
+    assert len(stats.weight(db, None, date(2026, 11, 20))["days"]) == 5
+    assert db.replace_weights("2026-11-01", [row(4, "2026-11-14", 77.0)]) == 0  # 10 and 17 Nov deleted
+    assert [r["date"] for r in db.weights()] == ["2026-10-01", "2026-10-20", "2026-11-14"]

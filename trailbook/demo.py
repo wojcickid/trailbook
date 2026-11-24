@@ -5,7 +5,7 @@ Contains no real data. The same seed and end date always give the same activitie
 
 import math
 import random
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from . import tracks
@@ -195,3 +195,31 @@ def _add_routes(activities: list[dict[str, Any]], rnd: random.Random) -> None:
         heading = rnd.choice(favourites) + rnd.gauss(0, 0.25)
         loop = km < 25 and rnd.random() < 0.8
         a["summary_polyline"] = tracks.encode(tracks.simplify(_route(rnd, min(km, 60), heading, loop)))
+
+
+def weights(end: date | None = None, days: int = 400, seed: int = 7) -> list[dict[str, Any]]:
+    """Made-up weigh-ins most mornings: a slow drift down with day-to-day water swings."""
+    end = end or date.today()
+    rnd = random.Random(seed)
+    out = []
+    for i in range(days, -1, -1):
+        day = end - timedelta(days=i)
+        if rnd.random() < 0.3:
+            continue  # not every day
+        kg = 78.5 - 3.5 * (days - i) / days + rnd.gauss(0, 0.4)
+        fat = 19 - 2.5 * (days - i) / days + rnd.gauss(0, 0.3)
+        out.append(
+            {
+                "id": 10**12 + i,
+                "date": day.isoformat(),
+                "time": int(datetime(day.year, day.month, day.day, 5, 30, tzinfo=UTC).timestamp() * 1000),
+                "weight": round(kg, 2),
+                "bmi": round(kg / 1.8**2, 1),
+                "body_fat": round(fat, 1),
+                "body_water": round(60 - fat * 0.4, 1),
+                "muscle_mass": round(kg * 0.43, 2),
+                "bone_mass": round(kg * 0.045, 2),
+                "source": "demo",
+            }
+        )
+    return out

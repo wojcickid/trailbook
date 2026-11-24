@@ -1088,6 +1088,44 @@ def goals(db: Database, today: date | None = None) -> dict[str, Any]:
     }
 
 
+# --- weight -------------------------------------------------------------------------------------
+
+TREND_DAYS = 7  # the trend is the mean of the weigh-ins of this many days, so one day does not swing it
+
+
+def weight(db: Database, days: int | None = 90, today: date | None = None) -> dict[str, Any]:
+    """Weigh-ins of the last ``days`` (None: all), one per day (the last), with a 7-day trend and the
+    trend's change over 7 and 30 days; the latest weigh-in in full."""
+    today = today or date.today()
+    per_day: dict[str, dict[str, Any]] = {}
+    for r in db.weights():  # in time order: the last of a day wins
+        per_day[r["date"]] = r
+    if not per_day:
+        return {"latest": None, "days": [], "count": 0, "first": None, "change_7": None, "change_30": None}
+    out: list[dict[str, Any]] = []
+    window: list[dict[str, Any]] = []
+    for d in sorted(per_day):
+        day = date.fromisoformat(d)
+        window = [w for w in window if (day - date.fromisoformat(w["date"])).days < TREND_DAYS]
+        window.append(per_day[d])
+        out.append({**per_day[d], "trend": round(sum(w["weight"] for w in window) / len(window), 2)})
+
+    def change(back: int) -> float | None:
+        last = date.fromisoformat(out[-1]["date"])
+        before = [o for o in out if (last - date.fromisoformat(o["date"])).days >= back]
+        return round(out[-1]["trend"] - before[-1]["trend"], 2) if before else None
+
+    since = (today - timedelta(days=days)).isoformat() if days else ""
+    return {
+        "latest": out[-1],
+        "days": [o for o in out if o["date"] > since],
+        "count": len(out),
+        "first": out[0]["date"],
+        "change_7": change(7),
+        "change_30": change(30),
+    }
+
+
 # --- training plan ----------------------------------------------------------------------------
 
 PLAN_KINDS = ("easy", "long", "quality", "race", "strength", "cross", "rest")

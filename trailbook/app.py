@@ -57,6 +57,7 @@ API_TAGS = {
     "goals": "goals",
     "plan": "plan",
     "garmin": "garmin",
+    "weight": "statistics",
 }
 
 log = logging.getLogger("trailbook")
@@ -469,6 +470,11 @@ def create_app(
         db.delete_goal(goal_id)
         return {"ok": True}
 
+    @app.get("/api/weight")
+    def get_weight(days: int = Query(90, ge=0, le=36500)) -> dict[str, Any]:
+        """Weigh-ins from Garmin Connect for the last ``days`` (0: all), one per day with a 7-day trend."""
+        return stats.weight(db, days or None)
+
     # --- training plan ------------------------------------------------------------------------
 
     class WorkoutIn(BaseModel):
@@ -861,4 +867,5 @@ def _enter_demo(db: Database) -> None:
     db.clear_activities()
     db.upsert_activities(demo.generate())
     db.add_workouts(demo.plan())
+    db.replace_weights("0000-00-00", demo.weights())
     db.set("mode", "demo")

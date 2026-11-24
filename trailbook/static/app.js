@@ -193,12 +193,12 @@ function route(notice) {
     reviewYear = rest[0] === "all" ? "all" : /^\d{4}$/.test(rest[0] || "") ? +rest[0] : new Date().getFullYear();
     reviewGroup = [...GROUP_ORDER, "all"].includes(rest[1]) ? rest[1] : "all";
   }
-  document.querySelectorAll(".nav a").forEach((a) => a.classList.toggle("on", a.dataset.view === (["period", "year"].includes(view) ? "dashboard" : ["races", "form", "goals"].includes(view) ? "records" : view)));
+  document.querySelectorAll(".nav a").forEach((a) => a.classList.toggle("on", a.dataset.view === (["period", "year"].includes(view) ? "dashboard" : ["races", "form", "goals", "weight"].includes(view) ? "records" : view)));
   // Strava's API terms ask for the attribution where its API data is shown; an archive or Garmin needs none
   $("#poweredBy").hidden = status.mode !== "strava";
   renderBanner(notice);
   ({ dashboard: renderDashboard, activities: renderActivities, settings: renderSettings, period: renderPeriod, records: renderRecords, map: renderMap, year: renderYear,
-    races: () => renderRaces(/^\d+$/.test(rest[0] || "") ? +rest[0] : null), form: renderForm, goals: renderGoals, plan: renderPlan }[view] || renderDashboard)();
+    races: () => renderRaces(/^\d+$/.test(rest[0] || "") ? +rest[0] : null), form: renderForm, goals: renderGoals, weight: renderWeight, plan: renderPlan }[view] || renderDashboard)();
 }
 window.addEventListener("hashchange", () => route());
 
@@ -486,6 +486,7 @@ async function renderDashboard() {
       ${planTile(d.plan)}
       ${loadTile(d)}
       <div id="goalTiles" class="goal-tiles" hidden></div>
+      <a id="weightTile" class="card goal-tile" href="#weight" hidden></a>
       <div class="grid dash">
         <section class="card"><div class="weekly-head"><h2>${esc(t(byTime ? "dash.weekly_time" : hasClimb(d) && weeklyMetric === "elevation" ? "dash.weekly_elevation" : "dash.weekly"))}</h2>
           ${hasClimb(d) ? `<div class="seg">${["distance", "elevation"].map((m) => `<button class="${m === weeklyMetric ? "on" : ""}" data-wm="${m}">${m === "distance" ? (units === "imperial" ? "mi" : "km") : `↑ ${units === "imperial" ? "ft" : "m"}`}</button>`).join("")}</div>` : ""}</div>
@@ -502,6 +503,7 @@ async function renderDashboard() {
   view.querySelectorAll(".list li").forEach((li) => (li.onclick = () => { location.hash = "#activities"; pendingDetail = +li.dataset.id; }));
   renderCalendarCard(d.group);
   renderGoalTiles();
+  renderWeightTile();
   bindGarminLine(view);
   view.querySelectorAll("[data-wm]").forEach((b) => (b.onclick = () => {
     weeklyMetric = b.dataset.wm;
@@ -1420,7 +1422,7 @@ async function renderYear() {
 
 // the four sections of the Results tab, switched with chips like the sport groups
 function resultsTabs(current) {
-  return `<div class="chips" role="tablist">${[["records", "nav.records_list"], ["races", "races.title"], ["form", "form.title"], ["goals", "goals.title"]].map(([v, k]) =>
+  return `<div class="chips" role="tablist">${[["records", "nav.records_list"], ["races", "races.title"], ["form", "form.title"], ["goals", "goals.title"], ["weight", "weight.title"]].map(([v, k]) =>
     `<a class="chip ${v === current ? "on" : ""}" role="tab" href="#${v}">${esc(t(k))}</a>`).join("")}</div>`;
 }
 
@@ -1852,6 +1854,105 @@ async function renderGoalTiles() {
   box.hidden = false;
 }
 
+// ---------- weight: weigh-ins from Garmin Connect, a 7-day trend ----------
+
+const kg = (v, digits = 1) => (units === "imperial" ? `${nf(v * 2.20462, digits)} lb` : `${nf(v, digits)} kg`);
+const signedKg = (v) => (Math.abs(v) < 0.05 ? `±${kg(0)}` : `${v > 0 ? "+" : "−"}${kg(Math.abs(v))}`);
+const WEIGHT_RANGES = [90, 365, 0];
+const WEIGHT_METRICS = ["weight", "body_fat", "muscle_mass"];
+let weightRange = (() => { try { return +(localStorage.getItem("trailbook.weightRange") ?? 90); } catch { return 90; } })();
+let weightMetric = "weight";
+const weightOf = (m, v) => (m === "body_fat" ? `${nf(v, 1)} %` : kg(v));
+
+async function renderWeightTile() {
+  const box = $("#weightTile");
+  if (!box) return;
+  const w = await api("GET", "/api/weight?days=30");
+  if (!w.latest || !$("#weightTile")) return;
+  const change = (key, label) => (w[key] === null ? "" : `<span>${esc(label)}: <b class="num">${esc(signedKg(w[key]))}</b></span>`);
+  box.innerHTML = `<div class="goal-tile-head"><span>⚖️ ${esc(t("weight.title"))} · ${esc(date(w.latest.date, { day: "numeric", month: "short" }))}</span><b class="num">${esc(kg(w.latest.weight))}</b></div>
+    <div class="sub weight-changes">${change("change_7", t("weight.days7"))}${change("change_30", t("weight.days30"))}</div>`;
+  box.hidden = false;
+}
+
+async function renderWeight() {
+  const view = $("#view");
+  const w = await api("GET", `/api/weight?days=${weightRange}`);
+  if (!w.latest) {
+    view.innerHTML = `<h1>${esc(t("results.title"))}</h1>${resultsTabs("weight")}<div class="card muted" style="max-width:860px">${esc(t("weight.none"))}</div>`;
+    return;
+  }
+  const l = w.latest;
+  const parts = [["body_fat", (v) => `${nf(v, 1)} %`], ["body_water", (v) => `${nf(v, 1)} %`], ["muscle_mass", kg], ["bone_mass", kg], ["bmi", (v) => nf(v, 1)]]
+    .filter(([k]) => l[k] !== null && l[k] !== undefined);
+  const metrics = WEIGHT_METRICS.filter((m) => m === "weight" || w.days.some((d) => d[m]));
+  if (!metrics.includes(weightMetric)) weightMetric = "weight";
+  const change = (key, label) => (w[key] === null ? "" : `<div><div class="lbl">${esc(label)}</div><div class="num weight-change">${esc(signedKg(w[key]))}</div></div>`);
+  view.innerHTML = `<h1>${esc(t("results.title"))}</h1>${resultsTabs("weight")}
+    <div class="grid" style="max-width:860px">
+      <section class="card">
+        <div class="goal-head"><h2>${esc(t("weight.latest"))}</h2><span class="muted">${esc(date(l.date, { weekday: "short", day: "numeric", month: "short", year: "numeric" }))}</span></div>
+        <div class="goal-num num"><b>${esc(kg(l.weight))}</b></div>
+        ${parts.length ? `<div class="weight-parts">${parts.map(([k, f]) => `<div><div class="lbl">${esc(t(`weight.${k}`))}</div><div class="num">${esc(f(l[k]))}</div></div>`).join("")}</div>` : ""}
+        <div class="weight-parts">${change("change_7", t("weight.change7"))}${change("change_30", t("weight.change30"))}</div>
+        <p class="muted weight-note">${esc(t("weight.trend_note"))}</p>
+      </section>
+      <section class="card">
+        <div class="weekly-head"><h2>${esc(t(`weight.chart.${weightMetric}`))}</h2>
+          <div class="seg">${WEIGHT_RANGES.map((r) => `<button class="${r === weightRange ? "on" : ""}" data-wr="${r}">${esc(t(`weight.range.${r}`))}</button>`).join("")}</div></div>
+        ${metrics.length > 1 ? `<div class="seg weight-metrics">${metrics.map((m) => `<button class="${m === weightMetric ? "on" : ""}" data-wmx="${m}">${esc(t(`weight.metric.${m}`))}</button>`).join("")}</div>` : ""}
+        <div id="weightChart"></div>
+      </section>
+      <section class="card"><h2>${esc(t("weight.list"))}</h2>
+        <ul class="list">${w.days.slice(-30).reverse().map((d, i, arr) => {
+          const prev = arr[i + 1];
+          return `<li class="weight-row"><span>${esc(date(d.date, { weekday: "short", day: "numeric", month: "short" }))}</span>
+            <span class="num">${esc(kg(d.weight))}${d.body_fat ? ` <span class="muted">· ${esc(nf(d.body_fat, 1))} %</span>` : ""}</span>
+            <span class="num muted">${prev ? esc(signedKg(d.weight - prev.weight)) : ""}</span></li>`;
+        }).join("")}</ul>
+        <p class="muted weight-note">${esc(t("weight.count", { n: w.count, date: date(w.first) }))}</p></section>
+    </div>`;
+  drawWeightChart($("#weightChart"), w.days, weightMetric);
+  view.querySelector(".chips .chip.on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  view.querySelectorAll("[data-wr]").forEach((b) => (b.onclick = () => {
+    weightRange = +b.dataset.wr;
+    try { localStorage.setItem("trailbook.weightRange", String(weightRange)); } catch {}
+    renderWeight();
+  }));
+  view.querySelectorAll("[data-wmx]").forEach((b) => (b.onclick = () => { weightMetric = b.dataset.wmx; renderWeight(); }));
+}
+
+// the day's weigh-ins as dots, their 7-day average as a line
+function drawWeightChart(el, days, metric) {
+  const pts = days.filter((d) => d[metric]).map((d, i, all) => {
+    const from = new Date(d.date).getTime() - 6 * 864e5; // the same 7-day average as the weight's trend
+    const win = all.slice(0, i + 1).filter((x) => new Date(x.date).getTime() >= from);
+    return { ...d, avg: win.reduce((s, x) => s + x[metric], 0) / win.length };
+  });
+  if (pts.length < 2) { el.innerHTML = `<p class="muted">${esc(t("weight.few"))}</p>`; return; }
+  const conv = (v) => (metric !== "body_fat" && units === "imperial" ? v * 2.20462 : v);
+  const W = Math.max(300, el.clientWidth), H = 220, L = 40, R = 8, T = 12, B = 22;
+  const t0 = new Date(pts[0].date).getTime(), t1 = new Date(pts.at(-1).date).getTime() || t0 + 1;
+  const vals = pts.flatMap((d) => [conv(d[metric]), conv(d.avg)]);
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  const pad = Math.max(0.5, (hi - lo) * 0.1); lo -= pad; hi += pad;
+  const X = (iso) => L + ((new Date(iso).getTime() - t0) / (t1 - t0 || 1)) * (W - L - R);
+  const Y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+  const step = [0.5, 1, 2, 5, 10, 20].find((s) => (hi - lo) / s <= 5) || 50;
+  const ticks = []; for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) ticks.push(v);
+  const spanDays = (t1 - t0) / 864e5;
+  const months = [];
+  for (let d = new Date(new Date(t0).getFullYear(), new Date(t0).getMonth() + 1, 1); d.getTime() <= t1; d.setMonth(d.getMonth() + (spanDays > 800 ? 6 : spanDays > 200 ? 2 : 1))) months.push(new Date(d));
+  const line = (key) => pts.map((d) => `${X(d.date).toFixed(1)},${Y(conv(d[key])).toFixed(1)}`).join(" ");
+  el.innerHTML = `<svg class="goal-svg weight-svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(t(`weight.chart.${metric}`))}">
+    ${ticks.map((v) => `<line class="grid" x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${L - 4}" y="${Y(v) + 4}" text-anchor="end">${esc(nf(v, step < 1 ? 1 : 0))}</text>`).join("")}
+    ${months.map((d) => `<text x="${X(d.toISOString().slice(0, 10)) + 2}" y="${H - 6}">${esc(d.toLocaleDateString(lang, spanDays > 800 ? { month: "short", year: "2-digit" } : { month: "short" }).replace(".", ""))}</text>`).join("")}
+    ${pts.map((d) => `<circle class="dot" cx="${X(d.date).toFixed(1)}" cy="${Y(conv(d[metric])).toFixed(1)}" r="${pts.length > 150 ? 1.6 : 2.5}"><title>${esc(date(d.date))}: ${esc(weightOf(metric, d[metric]))}</title></circle>`).join("")}
+    <polyline class="now" points="${line("avg")}"/>
+  </svg>
+  <div class="goal-legend"><span class="now"><i></i>${esc(t("weight.legend_trend"))}</span><span class="plan">● ${esc(t("weight.legend_day"))}</span></div>`;
+}
+
 // ---------- Garmin Connect (experimental): connect, daily fetch, the "fetch now" button ----------
 
 const timeOf = (unix) => new Date(unix * 1000).toLocaleString(lang, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -1929,7 +2030,7 @@ function garminCard() {
   if (!g.connected) return `<section class="card"><h3>⌚ ${esc(t("garmin.title"))}</h3>${garminLoginForm(g)}</section>`;
   const hours = Array.from({ length: 24 }, (_, h) => `<option value="${h}">${pad(h)}:00</option>`).join("");
   const lines = [
-    g.last_run ? `${esc(t("garmin.last", { when: sinceLabel(g.last_run) }))}${g.error ? "" : ` · ${esc(t("garmin.added", { n: g.added }))}${g.replaced ? ` · ${esc(t("garmin.replaced", { n: g.replaced }))}` : ""}`}` : esc(t("garmin.never")),
+    g.last_run ? `${esc(t("garmin.last", { when: sinceLabel(g.last_run) }))}${g.error ? "" : ` · ${esc(t("garmin.added", { n: g.added }))}${g.replaced ? ` · ${esc(t("garmin.replaced", { n: g.replaced }))}` : ""}${g.weights ? ` · ${esc(t("garmin.weights", { n: g.weights }))}` : ""}`}` : esc(t("garmin.never")),
     g.next_run ? esc(t("garmin.next", { when: timeOf(g.next_run) })) : "",
     g.since ? esc(t("garmin.since", { date: date(g.since) })) : "",
     g.routes_left ? esc(t("garmin.routes_left", { n: g.routes_left })) : "",

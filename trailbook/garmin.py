@@ -36,9 +36,10 @@ MANUAL_COOLDOWN = 300  # seconds between two runs started with the button
 LOGIN_TTL = 600  # seconds a login waits for its two-factor code
 CATCH_UP = 24 * 3600  # a run is due at start-up when the last good one is older than this
 DEFAULT_HOUR = 5
-REFRESH_DAYS = (
-    7  # activities of the last days are read again: a distance fixed in Garmin Connect comes through
-)
+# activities of the last days are read again: a distance fixed in Garmin Connect comes through
+REFRESH_DAYS = 7
+# weigh-ins of the last days are read again: deleted or changed in Garmin Connect
+WEIGHT_REFRESH_DAYS = 30
 
 # Garmin activity type keys → Strava sport types (which the rest of Trailbook groups)
 TYPES = {
@@ -179,6 +180,11 @@ class GarminClient:
         """A page of activity summaries, newest first."""
         return self._call(lambda: self._api.get_activities(start, limit)) or []
 
+    def body_composition(self, start: str, end: str) -> list[dict[str, Any]]:
+        """Weigh-ins between two days (inclusive), from a Garmin scale or entered in the app."""
+        data = self._call(lambda: self._api.get_body_composition(start, end)) or {}
+        return data.get("dateWeightList") or []
+
     def original_file(self, activity_id: int) -> bytes:
         def go() -> bytes:
             fmt = self._api.ActivityDownloadFormat.ORIGINAL
@@ -246,6 +252,28 @@ def to_activity(a: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _kg(grams: float | None) -> float | None:
+    return round(grams / 1000, 2) if grams else None
+
+
+def to_weight(w: dict[str, Any]) -> dict[str, Any] | None:
+    """A Garmin weigh-in as a row: masses from grams to kg; None without a weight."""
+    if not w.get("weight") or not w.get("calendarDate"):
+        return None
+    return {
+        "id": int(w["samplePk"]),
+        "date": w["calendarDate"],
+        "time": int(w.get("timestampGMT") or w.get("date") or 0),
+        "weight": _kg(w["weight"]),
+        "bmi": w.get("bmi"),
+        "body_fat": w.get("bodyFat"),
+        "body_water": w.get("bodyWater"),
+        "muscle_mass": _kg(w.get("muscleMass")),
+        "bone_mass": _kg(w.get("boneMass")),
+        "source": w.get("sourceType"),
+    }
+
+
 def route_from_original(data: bytes) -> str | None:
     """Encoded route from Garmin's "original" download: a ZIP with the FIT file (or the FIT file itself)."""
     if data[:2] != b"PK":
@@ -269,6 +297,7 @@ class GarminState:
     running: bool = False
     added: int = 0  # activities saved by the current/last run
     replaced: int = 0  # activities added by hand that the last run replaced
+    weights: int = 0  # new weigh-ins from the last run
     routes_left: int = 0  # routes still to download (next runs)
     error: str | None = None
     error_code: str | None = None
@@ -406,7 +435,7 @@ class GarminSync:
         if self.settings() is None or not self._lock.acquire(blocking=False):
             return
         try:
-            self.state.running, self.state.added, self.state.replaced = True, 0, 0
+            self.state.running, self.state.added, self.state.replaced, self.state.weights = True, 0, 0, 0
             self.state.error = self.state.error_code = None
             self.state.last_run = self.clock()
             client = self.client_factory(self.token_dir)
@@ -420,6 +449,7 @@ class GarminSync:
             if rows:
                 last_day = max(r["start_date_local"] for r in rows)[:10]
                 self.state.replaced = self.db.replace_manual(last_day, sports.group_of)["removed"]
+            self._fetch_weights(client)
             self._fill_raw(client)
             self._fetch_routes(client)
             self.state.last_success = self.clock()
@@ -475,6 +505,20 @@ class GarminSync:
 
         return [r for r in rows if not same(r)]
 
+    def _fetch_weights(self, client: Any) -> None:
+        """Weigh-ins: the whole history the first time (one request), then the last WEIGHT_REFRESH_DAYS."""
+        last = self.db.last_weight_day()
+        today = datetime.now().date()
+        since = (
+            (datetime.fromisoformat(last).date() - timedelta(days=WEIGHT_REFRESH_DAYS)).isoformat()
+            if last
+            else "2000-01-01"
+        )
+        found = [
+            to_weight(w) for w in client.body_composition(since, (today + timedelta(days=1)).isoformat())
+        ]
+        self.state.weights = self.db.replace_weights(since, [w for w in found if w])
+
     def _fill_raw(self, client: Any) -> None:
         """Activities fetched before Trailbook kept Garmin's summary get it from the list, once."""
         with self.db.connect() as conn:
@@ -525,6 +569,7 @@ class GarminSync:
         keep = (
             "added",
             "replaced",
+            "weights",
             "routes_left",
             "error",
             "error_code",
