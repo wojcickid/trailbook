@@ -682,3 +682,32 @@ def test_weight_trend_and_changes(tmp_path):
     assert len(stats.weight(db, None, date(2026, 11, 20))["days"]) == 5
     assert db.replace_weights("2026-11-01", [row(4, "2026-11-14", 77.0)]) == 0  # 10 and 17 Nov deleted
     assert [r["date"] for r in db.weights()] == ["2026-10-01", "2026-10-20", "2026-11-14"]
+
+
+def test_weight_goal(tmp_path):
+    today = date(2026, 11, 25)
+    day = lambda n: date.fromordinal(today.toordinal() - n).isoformat()  # noqa: E731
+    days = [
+        {"date": day(56), "trend": 90.0},
+        {"date": day(28), "trend": 89.5},
+        {"date": day(14), "trend": 89.0},
+        {"date": day(0), "trend": 88.5},
+    ]
+    assert stats.weight_goal(None, days, today) is None
+    assert stats.weight_goal({"target": 80, "by": None, "since": day(0)}, [], today)["state"] == "no_data"
+
+    # set 28 days ago at 89.5, to 80 in 28 + 140 days
+    goal = {"target": 80.0, "by": day(-140), "since": day(28)}
+    g = stats.weight_goal(goal, days, today)
+    assert g["start"] == 89.5 and g["current"] == 88.5 and g["left"] == 8.5
+    assert g["done_pct"] == pytest.approx(100 / 9.5)
+    assert g["pace"] == pytest.approx(-0.25)  # 1 kg down in 28 days
+    assert g["need_per_week"] == pytest.approx(8.5 / 20, abs=0.01)
+    assert g["planned_today"] == pytest.approx(89.5 - 9.5 * 28 / 168, abs=0.01)
+    assert g["state"] == "behind"  # 88.5 vs about 87.9 planned
+    assert g["eta"] == date.fromordinal(today.toordinal() + round(8.5 / 0.25 * 7)).isoformat()
+    assert stats.weight_goal({**goal, "target": 86.0}, days, today)["state"] == "on_track"
+    assert stats.weight_goal({**goal, "target": 89.0}, days, today)["state"] == "done"
+    assert stats.weight_goal({**goal, "by": None}, days, today)["state"] == "on_track"  # going the right way
+    gain = stats.weight_goal({"target": 92.0, "by": None, "since": day(28)}, days, today)
+    assert gain["left"] == 3.5 and gain["state"] == "in_progress" and gain["eta"] is None

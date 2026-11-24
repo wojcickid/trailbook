@@ -1,6 +1,6 @@
 import re
 import time
-from datetime import date
+from datetime import date, timedelta
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -363,3 +363,28 @@ def test_api_docs_are_served_without_a_cdn(client):
         for t in op["tags"]
     }
     assert {"plan", "goals", "races", "statistics", "activities", "setup", "status", "garmin"} == tags
+
+
+def test_weight_goal_endpoints(client):
+    client.post("/api/setup/demo")
+    assert client.get("/api/weight").json()["goal"] is None
+    later = (date.today() + timedelta(days=150)).isoformat()
+    goal = client.put("/api/weight/goal", json={"target": 72.5, "by": later}).json()
+    assert goal["target"] == 72.5 and goal["since"] == date.today().isoformat() and goal["left"] > 0
+    assert client.get("/api/weight").json()["goal"]["by"] == later
+    assert client.put("/api/weight/goal", json={"target": 72.5, "by": "2020-01-01"}).status_code == 422
+    assert client.put("/api/weight/goal", json={"target": 5}).status_code == 422
+    assert client.put("/api/weight/goal", json={"target": 74}).json()["by"] is None
+    assert client.delete("/api/weight/goal").json() == {"ok": True}
+    assert client.get("/api/weight").json()["goal"] is None
+    client.put("/api/weight/goal", json={"target": 74})
+    client.post("/api/reset")
+    assert client.get("/api/weight").json() == {
+        "goal": None,
+        "latest": None,
+        "days": [],
+        "count": 0,
+        "first": None,
+        "change_7": None,
+        "change_30": None,
+    }

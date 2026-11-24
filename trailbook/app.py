@@ -326,7 +326,16 @@ def create_app(
                 log.warning("Deauthorization failed", exc_info=True)
         garmin_sync.disconnect()
         db.clear_activities()
-        db.delete("strava_token", "strava_app", "athlete", "mode", "last_sync", "oauth_state", "last_import")
+        db.delete(
+            "strava_token",
+            "strava_app",
+            "athlete",
+            "mode",
+            "last_sync",
+            "oauth_state",
+            "last_import",
+            "weight_goal",
+        )
         syncer.forget()
         return {"ok": True}
 
@@ -474,6 +483,25 @@ def create_app(
     def get_weight(days: int = Query(90, ge=0, le=36500)) -> dict[str, Any]:
         """Weigh-ins from Garmin Connect for the last ``days`` (0: all), one per day with a 7-day trend."""
         return stats.weight(db, days or None)
+
+    class WeightGoalIn(BaseModel):
+        target: float = Field(gt=20, lt=400)  # kg
+        by: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+    @app.put("/api/weight/goal")
+    def put_weight_goal(body: WeightGoalIn) -> dict[str, Any]:
+        """The weight to reach (kg), optionally by a day; progress counts from today's 7-day average."""
+        today = date.today().isoformat()
+        if body.by is not None and body.by <= today:
+            raise HTTPException(422, {"code": "by"})
+        db.set("weight_goal", {"target": round(body.target, 2), "by": body.by, "since": today})
+        return stats.weight(db)["goal"]
+
+    @app.delete("/api/weight/goal")
+    def delete_weight_goal() -> dict[str, bool]:
+        """Removes the weight goal."""
+        db.delete("weight_goal")
+        return {"ok": True}
 
     # --- training plan ------------------------------------------------------------------------
 

@@ -1101,7 +1101,15 @@ def weight(db: Database, days: int | None = 90, today: date | None = None) -> di
     for r in db.weights():  # in time order: the last of a day wins
         per_day[r["date"]] = r
     if not per_day:
-        return {"latest": None, "days": [], "count": 0, "first": None, "change_7": None, "change_30": None}
+        return {
+            "goal": weight_goal(db.get("weight_goal"), [], today),
+            "latest": None,
+            "days": [],
+            "count": 0,
+            "first": None,
+            "change_7": None,
+            "change_30": None,
+        }
     out: list[dict[str, Any]] = []
     window: list[dict[str, Any]] = []
     for d in sorted(per_day):
@@ -1117,6 +1125,7 @@ def weight(db: Database, days: int | None = 90, today: date | None = None) -> di
 
     since = (today - timedelta(days=days)).isoformat() if days else ""
     return {
+        "goal": weight_goal(db.get("weight_goal"), out, today),
         "latest": out[-1],
         "days": [o for o in out if o["date"] > since],
         "count": len(out),
@@ -1124,6 +1133,62 @@ def weight(db: Database, days: int | None = 90, today: date | None = None) -> di
         "change_7": change(7),
         "change_30": change(30),
     }
+
+
+PACE_DAYS = 28  # the current pace: the trend's change over this many days, per week
+GOAL_MARGIN = 0.3  # kg: within this of the planned line still counts as on track
+
+
+def weight_goal(
+    goal: dict[str, Any] | None, days: list[dict[str, Any]], today: date
+) -> dict[str, Any] | None:
+    """Where a weight goal stands: from the 7-day average when it was set to the target, an even plan to its
+    day (if any), what is left, the pace needed and the pace of the last 4 weeks, when it would be reached."""
+    if not goal:
+        return None
+    out: dict[str, Any] = {**goal, "start": None, "current": None, "left": None, "state": "no_data"}
+    if not days:
+        return out
+    since = goal["since"]
+    before = [d for d in days if d["date"] <= since]
+    start = (before[-1] if before else days[0])["trend"]
+    current, target = days[-1]["trend"], goal["target"]
+    sign = 1 if target >= start else -1  # +1 gaining, -1 losing
+    left = (target - current) * sign  # how far is still to go (≤ 0: reached)
+    last = date.fromisoformat(days[-1]["date"])
+    earlier = [d for d in days if (last - date.fromisoformat(d["date"])).days >= PACE_DAYS]
+    pace = None
+    if earlier and (last - date.fromisoformat(earlier[-1]["date"])).days <= 2 * PACE_DAYS:
+        span = (last - date.fromisoformat(earlier[-1]["date"])).days
+        pace = round((current - earlier[-1]["trend"]) * 7 / span, 2)  # kg a week, + up / − down
+    out.update(
+        start=start,
+        current=current,
+        left=round(max(0.0, left), 2),
+        done_pct=max(0.0, min(100.0, 100 * (current - start) / (target - start)))
+        if target != start
+        else 100.0,
+        pace=pace,
+        need_per_week=None,
+        planned_today=None,
+        eta=None,
+    )
+    if pace and pace * sign > 0 and left > 0:
+        out["eta"] = (today + timedelta(days=round(left / abs(pace) * 7))).isoformat()
+    if left <= 0:
+        out["state"] = "done"
+        return out
+    if goal.get("by"):
+        by, set_on = date.fromisoformat(goal["by"]), date.fromisoformat(since)
+        weeks_left = max((by - today).days, 0) / 7
+        out["need_per_week"] = round(left / weeks_left, 2) if weeks_left else None
+        share = min(1.0, max(0.0, (today - set_on).days / max(1, (by - set_on).days)))
+        out["planned_today"] = round(start + (target - start) * share, 2)
+        behind = (current - out["planned_today"]) * -sign  # > 0: further from the target than planned
+        out["state"] = "missed" if today > by else "on_track" if behind <= GOAL_MARGIN else "behind"
+    else:
+        out["state"] = "on_track" if pace is not None and pace * sign > 0 else "in_progress"
+    return out
 
 
 # --- training plan ----------------------------------------------------------------------------

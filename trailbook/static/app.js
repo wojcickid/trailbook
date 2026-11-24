@@ -1871,8 +1871,65 @@ async function renderWeightTile() {
   if (!w.latest || !$("#weightTile")) return;
   const change = (key, label) => (w[key] === null ? "" : `<span>${esc(label)}: <b class="num">${esc(signedKg(w[key]))}</b></span>`);
   box.innerHTML = `<div class="goal-tile-head"><span>⚖️ ${esc(t("weight.title"))} · ${esc(date(w.latest.date, { day: "numeric", month: "short" }))}</span><b class="num">${esc(kg(w.latest.weight))}</b></div>
-    <div class="sub weight-changes">${change("change_7", t("weight.days7"))}${change("change_30", t("weight.days30"))}</div>`;
+    <div class="sub weight-changes">${change("change_7", t("weight.days7"))}${change("change_30", t("weight.days30"))}</div>
+    ${w.goal && w.goal.current !== null ? `<div class="goal-bar small" style="margin-top:8px"><div style="width:${w.goal.done_pct}%"></div></div>
+      <div class="sub">🎯 ${esc(kg(w.goal.target))} · ${esc(w.goal.state === "done" ? t("weight.goal.state.done") : t("weight.goal.left", { value: kg(w.goal.left) }))}</div>` : ""}`;
   box.hidden = false;
+}
+
+// the weight goal: progress from the 7-day average when it was set, or a form to set one
+function weightGoalCard(g) {
+  if (!g || weightGoalEditing) {
+    const lb = units === "imperial";
+    return `<section class="card" id="wgCard"><h2>🎯 ${esc(t(g ? "weight.goal.edit" : "weight.goal.set"))}</h2>
+      <div class="two"><div><label for="wgTarget">${esc(t("weight.goal.target", { unit: lb ? "lb" : "kg" }))}</label>
+        <input id="wgTarget" inputmode="decimal" autocomplete="off" value="${g ? esc(nf(lb ? g.target * 2.20462 : g.target, 1)) : ""}"></div>
+        <div><label for="wgBy">${esc(t("weight.goal.by"))}</label><input id="wgBy" type="date" value="${g?.by || ""}"></div></div>
+      <p class="muted weight-note">${esc(t("weight.goal.hint"))}</p>
+      <div style="margin-top:12px; display:flex; gap:10px"><button class="primary" id="wgSave">${esc(t("weight.goal.save"))}</button>${g ? `<button id="wgCancel">${esc(t("weight.goal.cancel"))}</button>` : ""}</div>
+      <div class="msg bad" id="wgMsg"></div></section>`;
+  }
+  const lines = [];
+  if (g.current === null) lines.push(esc(t("weight.goal.no_data")));
+  else {
+    if (g.state !== "done") {
+      if (g.need_per_week) lines.push(`<b>${esc(t("weight.goal.need", { value: kg(g.need_per_week, 2), date: date(g.by) }))}</b>`);
+      if (g.planned_today !== null && g.state !== "missed") lines.push(esc(t("weight.goal.planned", { value: kg(g.planned_today) })));
+      lines.push(g.pace === null ? esc(t("weight.goal.no_pace")) : esc(t("weight.goal.pace", { value: `${g.pace > 0 ? "+" : g.pace < 0 ? "−" : "±"}${kg(Math.abs(g.pace), 2)}` })));
+      if (g.eta) lines.push(esc(t("weight.goal.eta", { date: date(g.eta) })));
+    }
+    lines.push(`<span class="muted">${esc(t("weight.goal.since", { value: kg(g.start), date: date(g.since) }))}</span>`);
+  }
+  return `<section class="card goal">
+    <div class="goal-head"><h2>🎯 ${esc(t("weight.goal.title", { value: kg(g.target) }))}${g.by ? ` · ${esc(t("weight.goal.until", { date: date(g.by) }))}` : ""}</h2>
+      <span class="goal-state ${g.state}">${esc(t(`weight.goal.state.${g.state}`))}</span></div>
+    ${g.current !== null ? `<div class="goal-num num"><b>${esc(kg(g.current))}</b> → ${esc(kg(g.target))}</div>
+    ${g.state === "done" ? "" : `<div class="muted goal-plan" style="margin:-4px 0 8px">${esc(t("weight.goal.left", { value: kg(g.left) }))}</div>`}
+    <div class="goal-bar" role="progressbar" aria-valuenow="${Math.round(g.done_pct)}" aria-valuemin="0" aria-valuemax="100"><div style="width:${g.done_pct}%"></div>${g.planned_today !== null && g.state !== "done" ? `<span class="mark" style="left:${Math.min(100, Math.max(0, ((g.planned_today - g.start) / (g.target - g.start)) * 100))}%"></span>` : ""}</div>` : ""}
+    <p class="goal-lines">${lines.join("<br>")}</p>
+    <div class="goal-foot"><button class="link" id="wgEdit">${esc(t("weight.goal.change"))}</button><button class="link danger-link" id="wgDel">${esc(t("weight.goal.delete"))}</button></div>
+  </section>`;
+}
+
+let weightGoalEditing = false;
+function bindWeightGoal(g) {
+  if ($("#wgEdit")) $("#wgEdit").onclick = () => { weightGoalEditing = true; renderWeight(); };
+  if ($("#wgDel")) $("#wgDel").onclick = async () => {
+    if (!confirm(t("weight.goal.delete_confirm"))) return;
+    await api("DELETE", "/api/weight/goal");
+    renderWeight();
+  };
+  if ($("#wgCancel")) $("#wgCancel").onclick = () => { weightGoalEditing = false; renderWeight(); };
+  if ($("#wgSave")) $("#wgSave").onclick = async () => {
+    const n = parseNumber($("#wgTarget").value);
+    const by = $("#wgBy").value || null;
+    if (!(n > 0)) { $("#wgMsg").textContent = t("weight.goal.invalid"); return; }
+    try {
+      await api("PUT", "/api/weight/goal", { target: units === "imperial" ? n / 2.20462 : n, by });
+      weightGoalEditing = false;
+      renderWeight();
+    } catch { $("#wgMsg").textContent = t(by ? "weight.goal.invalid_by" : "weight.goal.invalid"); }
+  };
 }
 
 async function renderWeight() {
@@ -1897,6 +1954,7 @@ async function renderWeight() {
         <div class="weight-parts">${change("change_7", t("weight.change7"))}${change("change_30", t("weight.change30"))}</div>
         <p class="muted weight-note">${esc(t("weight.trend_note"))}</p>
       </section>
+      ${weightGoalCard(w.goal)}
       <section class="card">
         <div class="weekly-head"><h2>${esc(t(`weight.chart.${weightMetric}`))}</h2>
           <div class="seg">${WEIGHT_RANGES.map((r) => `<button class="${r === weightRange ? "on" : ""}" data-wr="${r}">${esc(t(`weight.range.${r}`))}</button>`).join("")}</div></div>
@@ -1912,7 +1970,8 @@ async function renderWeight() {
         }).join("")}</ul>
         <p class="muted weight-note">${esc(t("weight.count", { n: w.count, date: date(w.first) }))}</p></section>
     </div>`;
-  drawWeightChart($("#weightChart"), w.days, weightMetric);
+  drawWeightChart($("#weightChart"), w.days, weightMetric, w.goal);
+  bindWeightGoal(w.goal);
   view.querySelector(".chips .chip.on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   view.querySelectorAll("[data-wr]").forEach((b) => (b.onclick = () => {
     weightRange = +b.dataset.wr;
@@ -1923,7 +1982,7 @@ async function renderWeight() {
 }
 
 // the day's weigh-ins as dots, their 7-day average as a line
-function drawWeightChart(el, days, metric) {
+function drawWeightChart(el, days, metric, goal) {
   const pts = days.filter((d) => d[metric]).map((d, i, all) => {
     const from = new Date(d.date).getTime() - 6 * 864e5; // the same 7-day average as the weight's trend
     const win = all.slice(0, i + 1).filter((x) => new Date(x.date).getTime() >= from);
@@ -1932,8 +1991,10 @@ function drawWeightChart(el, days, metric) {
   if (pts.length < 2) { el.innerHTML = `<p class="muted">${esc(t("weight.few"))}</p>`; return; }
   const conv = (v) => (metric !== "body_fat" && units === "imperial" ? v * 2.20462 : v);
   const W = Math.max(300, el.clientWidth), H = 220, L = 40, R = 8, T = 12, B = 22;
-  const t0 = new Date(pts[0].date).getTime(), t1 = new Date(pts.at(-1).date).getTime() || t0 + 1;
-  const vals = pts.flatMap((d) => [conv(d[metric]), conv(d.avg)]);
+  const withGoal = metric === "weight" && goal && goal.current !== null;
+  const t0 = new Date(pts[0].date).getTime();
+  const t1 = Math.max(new Date(pts.at(-1).date).getTime(), withGoal && goal.by ? new Date(goal.by).getTime() : 0) || t0 + 1;
+  const vals = [...pts.flatMap((d) => [conv(d[metric]), conv(d.avg)]), ...(withGoal ? [conv(goal.target)] : [])];
   let lo = Math.min(...vals), hi = Math.max(...vals);
   const pad = Math.max(0.5, (hi - lo) * 0.1); lo -= pad; hi += pad;
   const X = (iso) => L + ((new Date(iso).getTime() - t0) / (t1 - t0 || 1)) * (W - L - R);
@@ -1948,9 +2009,12 @@ function drawWeightChart(el, days, metric) {
     ${ticks.map((v) => `<line class="grid" x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${L - 4}" y="${Y(v) + 4}" text-anchor="end">${esc(nf(v, step < 1 ? 1 : 0))}</text>`).join("")}
     ${months.map((d) => `<text x="${X(d.toISOString().slice(0, 10)) + 2}" y="${H - 6}">${esc(d.toLocaleDateString(lang, spanDays > 800 ? { month: "short", year: "2-digit" } : { month: "short" }).replace(".", ""))}</text>`).join("")}
     ${pts.map((d) => `<circle class="dot" cx="${X(d.date).toFixed(1)}" cy="${Y(conv(d[metric])).toFixed(1)}" r="${pts.length > 150 ? 1.6 : 2.5}"><title>${esc(date(d.date))}: ${esc(weightOf(metric, d[metric]))}</title></circle>`).join("")}
+    ${withGoal ? `<line class="target" x1="${L}" x2="${W - R}" y1="${Y(conv(goal.target))}" y2="${Y(conv(goal.target))}"/>
+      <text class="target-lbl" x="${W - R}" y="${Y(conv(goal.target)) - 4}" text-anchor="end">🎯 ${esc(kg(goal.target))}</text>` : ""}
+    ${withGoal && goal.by && goal.since >= pts[0].date ? `<line class="plan" x1="${X(goal.since)}" y1="${Y(conv(goal.start))}" x2="${X(goal.by)}" y2="${Y(conv(goal.target))}"/>` : ""}
     <polyline class="now" points="${line("avg")}"/>
   </svg>
-  <div class="goal-legend"><span class="now"><i></i>${esc(t("weight.legend_trend"))}</span><span class="plan">● ${esc(t("weight.legend_day"))}</span></div>`;
+  <div class="goal-legend"><span class="now"><i></i>${esc(t("weight.legend_trend"))}</span><span class="plan">● ${esc(t("weight.legend_day"))}</span>${withGoal && goal.by && goal.since >= pts[0].date ? `<span class="plan"><i></i>${esc(t("weight.goal.legend_plan"))}</span>` : ""}</div>`;
 }
 
 // ---------- Garmin Connect (experimental): connect, daily fetch, the "fetch now" button ----------
