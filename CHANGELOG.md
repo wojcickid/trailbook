@@ -6,6 +6,14 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-11-25
+
+### Added
+- Weight goal: a target weight, optionally by a day. Results → Weight shows the progress from the 7-day
+  average when it was set, what is left, the pace needed and the pace of the last 4 weeks, when the goal
+  would be reached at that pace and, with a day, the plan for today; the chart shows the target and the
+  planned line, the dashboard tile what is left. API: `PUT`/`DELETE /api/weight/goal`.
+
 ## [0.21.0] - 2026-11-25
 
 ### Added
