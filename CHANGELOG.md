@@ -6,6 +6,15 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-11-25
+
+### Added
+- Weight from Garmin Connect (a Garmin Index scale or entered in the app), fetched with the activities:
+  the whole history the first time, then the last 30 days again. Results → Weight shows the latest
+  weigh-in with body fat, water, muscle, bone and BMI, the change of the 7-day average over 7 and 30
+  days, a chart (3 months, a year or all; weight, body fat or muscle) and the recent weigh-ins; a
+  dashboard tile shows the latest weight. API: `GET /api/weight`.
+
 ## [0.20.0] - 2026-11-25
 
 ### Added
