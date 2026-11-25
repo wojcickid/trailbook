@@ -54,7 +54,8 @@ Bez kont, bez chmury, bez śledzenia.
     rata na bieżący tydzień i prognoza z mediany tygodni z ostatnich 8 tygodni (jeden długi start jej nie
     zawyża); w planie, na styk albo cel odjeżdża. Widoczne też na pulpicie.
 - **Dwa układy**: na telefonie jedna kolumna i zakładki na dole, na komputerze menu z boku i siatka.
-- **Polski i angielski**, jednostki metryczne i imperialne, jasny i ciemny motyw.
+- **Polski i angielski**, jednostki metryczne i imperialne, tryb jasny i ciemny oraz sześć motywów
+  kolorystycznych (łatwo odróżnić dwie instancje w jednym domu).
 - **Dwie drogi**: import darmowego archiwum Stravy (ZIP) albo połączenie przez Strava API z automatycznym
   pobieraniem (wymaga subskrypcji Strava, zob. niżej). Prowadzi kreator – bez plików konfiguracyjnych.
 - **Garmin Connect (eksperymentalnie)**: nowe aktywności prosto z konta Garmin, raz na dobę o wybranej godzinie

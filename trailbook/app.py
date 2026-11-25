@@ -34,6 +34,7 @@ STATIC = Path(__file__).parent / "static"
 CHANGELOG = (Path(__file__).parent.parent / "CHANGELOG.md", Path("CHANGELOG.md"))
 LANGUAGES = ("en", "pl")
 UNITS = ("metric", "imperial")
+THEMES = ("forest", "ocean", "violet", "berry", "sunset", "graphite")  # the first is the default
 STATE_TTL = 600  # seconds an OAuth "state" stays valid
 MAX_UPLOAD = 4 * 1024**3  # the Strava export with all activity files can be large
 
@@ -126,6 +127,7 @@ def create_app(
                 "units": db.get("units", "metric"),
                 "default_group": db.get("default_group", "auto"),
                 "home": db.get("home"),
+                "theme": db.get("theme", THEMES[0]),
             },
             "setup": {
                 "has_app": app_cfg is not None,
@@ -160,11 +162,13 @@ def create_app(
         units: str | None = None
         default_group: str | None = None
         home: PlaceIn | None = None  # null forgets it
+        theme: str | None = None
 
     @app.put("/api/settings")
     def put_settings(body: SettingsIn) -> dict[str, bool]:
         """Language (en, pl), units (metric, imperial), the default sport group of the dashboard and home
-        (where the activities filter by start place begins)."""
+        (where the activities filter by start place begins) and the colour theme (forest, ocean, violet,
+        berry, sunset, graphite) – one per instance, so two instances are easy to tell apart."""
         if body.language is not None:
             if body.language not in LANGUAGES:
                 raise HTTPException(400, "unsupported language")
@@ -177,6 +181,10 @@ def create_app(
             if body.default_group != "auto" and body.default_group not in sports.NAMES:
                 raise HTTPException(400, "unknown sport group")
             db.set("default_group", body.default_group)
+        if body.theme is not None:
+            if body.theme not in THEMES:
+                raise HTTPException(400, "unknown theme")
+            db.set("theme", body.theme)
         if "home" in body.model_fields_set:
             if body.home is None:
                 db.delete("home")
@@ -886,7 +894,9 @@ def create_app(
 
     @app.get("/", include_in_schema=False)
     def index() -> HTMLResponse:
-        return HTMLResponse(page, headers={"Cache-Control": "no-cache"})
+        # the theme is in the page itself, so it does not flash the default colours while loading
+        theme = db.get("theme", THEMES[0])
+        return HTMLResponse(page.replace("{{theme}}", theme), headers={"Cache-Control": "no-cache"})
 
     return app
 

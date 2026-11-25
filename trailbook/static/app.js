@@ -169,6 +169,7 @@ async function boot() {
     return;
   }
   units = status.settings.units || "metric";
+  applyTheme(status.settings.theme);
   await loadLanguage(status.settings.language || browserLanguage());
   const params = new URLSearchParams(location.search);
   const notice = params.get("error") ? { kind: "bad", text: t(`error.${params.get("error")}`) }
@@ -2714,6 +2715,10 @@ async function renderRecords() {
 
 // ---------- settings ----------
 
+// colour themes, the first is the default; the dot shows the light accent (style.css has the palettes)
+const THEMES = { forest: "#1f7a5a", ocean: "#1d5fa8", violet: "#6741b0", berry: "#b0275f", sunset: "#b0501a", graphite: "#3d4a5c" };
+const applyTheme = (name) => { document.documentElement.dataset.theme = THEMES[name] ? name : "forest"; };
+
 function renderSettings() {
   const s = status;
   const name = s.athlete ? [s.athlete.firstname, s.athlete.lastname].filter(Boolean).join(" ") : "";
@@ -2725,6 +2730,9 @@ function renderSettings() {
         <select id="lang"><option value="en">English</option><option value="pl">Polski</option></select>
         <label for="units">${esc(t("set.units"))}</label>
         <select id="units"><option value="metric">${esc(t("set.metric"))}</option><option value="imperial">${esc(t("set.imperial"))}</option></select>
+        <label id="themeLbl">${esc(t("set.theme"))}</label>
+        <div class="themes" role="radiogroup" aria-labelledby="themeLbl">${Object.entries(THEMES).map(([k, c]) => `<button type="button" role="radio" data-theme-pick="${k}"
+          aria-checked="${k === (s.settings.theme || "forest")}" class="${k === (s.settings.theme || "forest") ? "on" : ""}"><span class="dot" style="background:${c}"></span>${esc(t(`theme.${k}`))}</button>`).join("")}</div>
         <label for="defGroup">${esc(t("set.default_group"))}</label>
         <select id="defGroup"><option value="auto">${esc(t("set.group_auto"))}</option>
           ${[...GROUP_ORDER, "all"].map((g) => `<option value="${g}">${esc(t(`group.${g}`))}</option>`).join("")}</select>
@@ -2763,6 +2771,13 @@ function renderSettings() {
   };
   $("#lang").onchange = async (e) => { await api("PUT", "/api/settings", { language: e.target.value }); await loadLanguage(e.target.value); renderSettings(); };
   $("#units").onchange = async (e) => { await api("PUT", "/api/settings", { units: e.target.value }); units = e.target.value; };
+  document.querySelectorAll("[data-theme-pick]").forEach((b) => { b.onclick = async () => {
+    const theme = b.dataset.themePick;
+    applyTheme(theme); // at once, the save follows
+    await api("PUT", "/api/settings", { theme });
+    status.settings.theme = theme;
+    renderSettings();
+  }; });
   $("#reset").onclick = () => resetAll(s.mode !== "demo");
   $("#forgetHome")?.addEventListener("click", async () => {
     await api("PUT", "/api/settings", { home: null });

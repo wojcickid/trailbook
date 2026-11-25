@@ -56,7 +56,8 @@ No accounts, no cloud, no tracking.
     last 8 weeks (so one long race does not inflate it); on track, close or slipping away. Shown on the
     dashboard too.
 - **Two layouts**: one column with bottom tabs on phones, a sidebar and a grid on desktops.
-- **English and Polish**, metric and imperial units, light and dark theme.
+- **English and Polish**, metric and imperial units, light and dark mode and six colour themes
+  (handy when one household runs two instances).
 - **Two ways in**: import the free Strava archive (ZIP), or connect through the Strava API for automatic
   updates (requires a Strava subscription, see below). A setup wizard guides you – no config files.
 - **Garmin Connect (experimental)**: new activities straight from your Garmin account, once a day at an hour

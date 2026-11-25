@@ -122,6 +122,7 @@ def test_settings_validation(client):
         "units": "imperial",
         "default_group": "ride",
         "home": None,
+        "theme": "forest",
     }
     assert client.put("/api/settings", json={"home": {"lat": 51.19612345, "lon": 22.545}}).status_code == 200
     assert client.get("/api/status").json()["settings"]["home"] == {"lat": 51.196123, "lon": 22.545}
@@ -132,6 +133,16 @@ def test_settings_validation(client):
     assert client.put("/api/settings", json={"home": {"lat": 91, "lon": 0}}).status_code == 422
     assert client.put("/api/settings", json={"language": "xx"}).status_code == 400
     assert client.put("/api/settings", json={"default_group": "chess"}).status_code == 400
+
+
+def test_theme(client):
+    assert 'data-theme="forest"' in client.get("/").text  # the default
+    assert client.put("/api/settings", json={"theme": "berry"}).status_code == 200
+    assert client.get("/api/status").json()["settings"]["theme"] == "berry"
+    page = client.get("/").text
+    assert 'data-theme="berry"' in page and "{{theme}}" not in page
+    assert client.put("/api/settings", json={"theme": "neon"}).status_code == 400
+    assert client.get("/api/status").json()["settings"]["theme"] == "berry"
 
 
 def test_activities_sorting_and_paging(client):

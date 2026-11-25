@@ -12,6 +12,20 @@
     --accent: #4cc392; --accent-soft: #1f3a2e; --on-accent: #0d1a13; --warn: #f2b84b; --bad: #ff8a80;
   }
 }
+/* colour themes (Settings): forest above is the default; each one tints the background a little too, so
+   two instances are easy to tell apart at a glance */
+:root[data-theme="ocean"] { --bg: #f3f6f9; --line: #dbe3eb; --accent: #1d5fa8; --accent-soft: #dce8f5; }
+:root[data-theme="violet"] { --bg: #f6f5f9; --line: #e2deea; --accent: #6741b0; --accent-soft: #e9e1f6; }
+:root[data-theme="berry"] { --bg: #f9f4f6; --line: #ecdfe4; --accent: #b0275f; --accent-soft: #f6dde7; }
+:root[data-theme="sunset"] { --bg: #f9f6f2; --line: #ebe2d9; --accent: #b0501a; --accent-soft: #f8e3d5; }
+:root[data-theme="graphite"] { --bg: #f5f6f7; --line: #dfe2e6; --accent: #3d4a5c; --accent-soft: #e2e6ec; }
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="ocean"] { --bg: #12161b; --card: #1a2028; --line: #2a323d; --accent: #6aa8f0; --accent-soft: #1c2c40; --on-accent: #0b1522; }
+  :root[data-theme="violet"] { --bg: #16141b; --card: #1f1c26; --line: #312c3b; --accent: #a98bf0; --accent-soft: #2c2340; --on-accent: #150d24; }
+  :root[data-theme="berry"] { --bg: #1a1416; --card: #241c1f; --line: #3a2d32; --accent: #f07aa6; --accent-soft: #3d1d2a; --on-accent: #240b15; }
+  :root[data-theme="sunset"] { --bg: #1a1613; --card: #241e1a; --line: #3a302a; --accent: #f29a5e; --accent-soft: #3d2617; --on-accent: #24130a; }
+  :root[data-theme="graphite"] { --bg: #151719; --card: #1d2023; --line: #2f3337; --accent: #b4c0d0; --accent-soft: #2a3038; --on-accent: #12161b; }
+}
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font-size: 16px; line-height: 1.45; }
 [hidden] { display: none !important; }
@@ -505,3 +519,9 @@ textarea { resize: vertical; }
 .pw-advanced summary { cursor: pointer; font-size: 14px; color: var(--muted); }
 .pw-advanced textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
 .pw-hint { font-size: 12px; margin: 4px 0 0; overflow-wrap: anywhere; }
+
+/* theme picker (Settings) */
+.themes { display: flex; flex-wrap: wrap; gap: 8px; }
+.themes button { display: flex; align-items: center; gap: 8px; padding: 8px 12px; font-weight: 500; }
+.themes button.on { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.themes .dot { width: 18px; height: 18px; border-radius: 50%; flex: none; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .15); }
