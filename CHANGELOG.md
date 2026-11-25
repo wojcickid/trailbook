@@ -6,6 +6,13 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-11-25
+
+### Added
+- Colour themes in Settings: forest (the default), ocean, violet, berry, sunset and graphite, each with
+  a light and a dark palette. The theme belongs to the instance, so two instances (e.g. two people in
+  one household) are easy to tell apart. API: `theme` in `PUT /api/settings`.
+
 ## [0.22.0] - 2026-11-25
 
 ### Added
