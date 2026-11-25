@@ -6,6 +6,12 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-11-25
+
+### Added
+- Pastel colour themes: mint, sky, lavender, peach and rose (light and dark). Links and numbers in the
+  accent colour use a deeper shade of it, so they stay readable on white.
+
 ## [0.23.0] - 2026-11-25
 
 ### Added
