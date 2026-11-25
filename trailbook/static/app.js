@@ -2716,7 +2716,8 @@ async function renderRecords() {
 // ---------- settings ----------
 
 // colour themes, the first is the default; the dot shows the light accent (style.css has the palettes)
-const THEMES = { forest: "#1f7a5a", ocean: "#1d5fa8", violet: "#6741b0", berry: "#b0275f", sunset: "#b0501a", graphite: "#3d4a5c" };
+const THEMES = { forest: "#1f7a5a", ocean: "#1d5fa8", violet: "#6741b0", berry: "#b0275f", sunset: "#b0501a", graphite: "#3d4a5c",
+  mint: "#7fcfae", sky: "#8cc4ef", lavender: "#b9a5ec", peach: "#f6b48c", rose: "#f2a7c0" };
 const applyTheme = (name) => { document.documentElement.dataset.theme = THEMES[name] ? name : "forest"; };
 
 function renderSettings() {

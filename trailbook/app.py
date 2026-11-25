@@ -34,7 +34,10 @@ STATIC = Path(__file__).parent / "static"
 CHANGELOG = (Path(__file__).parent.parent / "CHANGELOG.md", Path("CHANGELOG.md"))
 LANGUAGES = ("en", "pl")
 UNITS = ("metric", "imperial")
-THEMES = ("forest", "ocean", "violet", "berry", "sunset", "graphite")  # the first is the default
+THEMES = (
+    *("forest", "ocean", "violet", "berry", "sunset", "graphite"),
+    *("mint", "sky", "lavender", "peach", "rose"),  # pastel
+)  # the first is the default
 STATE_TTL = 600  # seconds an OAuth "state" stays valid
 MAX_UPLOAD = 4 * 1024**3  # the Strava export with all activity files can be large
 
@@ -168,7 +171,8 @@ def create_app(
     def put_settings(body: SettingsIn) -> dict[str, bool]:
         """Language (en, pl), units (metric, imperial), the default sport group of the dashboard and home
         (where the activities filter by start place begins) and the colour theme (forest, ocean, violet,
-        berry, sunset, graphite) – one per instance, so two instances are easy to tell apart."""
+        berry, sunset, graphite or pastel mint, sky, lavender, peach, rose) – one per instance, so two
+        instances are easy to tell apart."""
         if body.language is not None:
             if body.language not in LANGUAGES:
                 raise HTTPException(400, "unsupported language")

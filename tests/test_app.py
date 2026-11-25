@@ -141,6 +141,9 @@ def test_theme(client):
     assert client.get("/api/status").json()["settings"]["theme"] == "berry"
     page = client.get("/").text
     assert 'data-theme="berry"' in page and "{{theme}}" not in page
+    assert client.put("/api/settings", json={"theme": "lavender"}).status_code == 200  # a pastel one
+    assert 'data-theme="lavender"' in client.get("/").text
+    client.put("/api/settings", json={"theme": "berry"})
     assert client.put("/api/settings", json={"theme": "neon"}).status_code == 400
     assert client.get("/api/status").json()["settings"]["theme"] == "berry"
 
