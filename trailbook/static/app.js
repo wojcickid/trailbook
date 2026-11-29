@@ -195,6 +195,8 @@ function route(notice) {
     reviewGroup = [...GROUP_ORDER, "all"].includes(rest[1]) ? rest[1] : "all";
   }
   document.querySelectorAll(".nav a").forEach((a) => a.classList.toggle("on", a.dataset.view === (["period", "year"].includes(view) ? "dashboard" : ["races", "form", "goals", "weight"].includes(view) ? "records" : view)));
+  toggleNavMore(false);
+  $("#navMoreBtn").classList.toggle("on", !!$("#navMore a.on"));
   // Strava's API terms ask for the attribution where its API data is shown; an archive or Garmin needs none
   $("#poweredBy").hidden = status.mode !== "strava";
   renderBanner(notice);
@@ -202,6 +204,25 @@ function route(notice) {
     races: () => renderRaces(/^\d+$/.test(rest[0] || "") ? +rest[0] : null), form: renderForm, goals: renderGoals, weight: renderWeight, plan: renderPlan }[view] || renderDashboard)();
 }
 window.addEventListener("hashchange", () => route());
+
+// Phones: the bottom bar holds the first NAV_BAR tabs and a "more" button that opens the rest above it.
+// The extra tabs are copies of the sidebar links (hidden in the bar by CSS), so route() marks them too.
+const NAV_BAR = 5;
+function toggleNavMore(open) {
+  const menu = $("#navMore"), btn = $("#navMoreBtn");
+  if (!menu) return;
+  menu.hidden = !open;
+  btn.setAttribute("aria-expanded", String(open));
+}
+(function setupNavMore() {
+  const links = [...document.querySelectorAll(".nav > a")].slice(NAV_BAR);
+  if (!links.length) { $("#navMoreBtn").hidden = true; return; }
+  $("#navMore").append(...links.map((a) => a.cloneNode(true)));
+  $("#navMoreBtn").onclick = (e) => { e.stopPropagation(); toggleNavMore($("#navMore").hidden); };
+  $("#navMore").addEventListener("click", () => toggleNavMore(false)); // the same tab: hashchange does not fire
+  document.addEventListener("click", (e) => { if (!e.target.closest("#navMore")) toggleNavMore(false); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") toggleNavMore(false); });
+})();
 
 // While a sync runs, refresh status and the banner every few seconds.
 let pollTimer = null;

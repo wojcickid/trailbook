@@ -674,5 +674,6 @@
   "courses.best": "najlepiej {time}",
   "courses.times_title": "ukończona {n} razy",
   "courses.times_title.one": "ukończona raz",
-  "courses.all_years": "We wszystkich latach: {n}×."
+  "courses.all_years": "We wszystkich latach: {n}×.",
+  "nav.more": "Więcej"
 }
