@@ -170,6 +170,7 @@ async function boot() {
   }
   units = status.settings.units || "metric";
   applyTheme(status.settings.theme);
+  applyNavOrder(status.settings.nav_order); // before loadLanguage: it translates the copies in "more" too
   await loadLanguage(status.settings.language || browserLanguage());
   const params = new URLSearchParams(location.search);
   const notice = params.get("error") ? { kind: "bad", text: t(`error.${params.get("error")}`) }
@@ -205,19 +206,29 @@ function route(notice) {
 }
 window.addEventListener("hashchange", () => route());
 
+// a saved order of keys: the saved known ones first, then the rest in their default order (new tabs or
+// blocks added in a later version show up instead of disappearing)
+const ordered = (defaults, saved) => [...(saved || []).filter((k) => defaults.includes(k)), ...defaults.filter((k) => !(saved || []).includes(k))];
+
 // Phones: the bottom bar holds the first NAV_BAR tabs and a "more" button that opens the rest above it.
 // The extra tabs are copies of the sidebar links (hidden in the bar by CSS), so route() marks them too.
 const NAV_BAR = 5;
+const NAV_VIEWS = [...document.querySelectorAll(".nav > a[data-view]")].map((a) => a.dataset.view); // as in index.html
 function toggleNavMore(open) {
   const menu = $("#navMore"), btn = $("#navMoreBtn");
   if (!menu) return;
   menu.hidden = !open;
   btn.setAttribute("aria-expanded", String(open));
 }
+// put the menu links in the user's order and refill the "more" menu with the ones past the bar
+function applyNavOrder(saved) {
+  const nav = $(".nav"), btn = $("#navMoreBtn");
+  for (const view of ordered(NAV_VIEWS, saved)) nav.insertBefore(nav.querySelector(`:scope > a[data-view="${view}"]`), btn);
+  const extra = [...nav.querySelectorAll(":scope > a")].slice(NAV_BAR);
+  $("#navMore").replaceChildren(...extra.map((a) => a.cloneNode(true)));
+  btn.hidden = !extra.length;
+}
 (function setupNavMore() {
-  const links = [...document.querySelectorAll(".nav > a")].slice(NAV_BAR);
-  if (!links.length) { $("#navMoreBtn").hidden = true; return; }
-  $("#navMore").append(...links.map((a) => a.cloneNode(true)));
   $("#navMoreBtn").onclick = (e) => { e.stopPropagation(); toggleNavMore($("#navMore").hidden); };
   $("#navMore").addEventListener("click", () => toggleNavMore(false)); // the same tab: hashchange does not fire
   document.addEventListener("click", (e) => { if (!e.target.closest("#navMore")) toggleNavMore(false); });
@@ -487,6 +498,7 @@ function climbLine(weeks) {
 }
 
 let dashGroup = null; // null: the server picks the default group
+const DASHBOARD_BLOCKS = ["summary", "plan", "load", "goals", "weight", "weekly", "calendar"]; // default order
 
 async function renderDashboard() {
   const view = $("#view");
@@ -494,33 +506,37 @@ async function renderDashboard() {
   dashGroup = d.group;
   if (!Object.keys(d.groups).length) { view.innerHTML = `<div class="card muted">${esc(t("dash.empty"))}</div>`; return; }
   const all = d.all_time, byTime = d.measure === "time";
-  view.innerHTML = `
-    <div class="grid">
-      ${groupChips(d.groups, d.group)}
-      ${sourcesLine()}${garminLine()}
-      <div class="kpis">
+  // the blocks below the sport chips, in the order chosen in Settings
+  const blocks = {
+    summary: `<div class="kpis">
         ${kpi(t("dash.week"), d.week, d, "week")}${kpi(t("dash.month"), d.month, d, "month")}${kpi(t("dash.year"), d.year, d, "year")}
         <button class="card kpi" data-period="all"><div class="lbl">${esc(t("dash.all_time"))} <span aria-hidden="true">›</span></div>
           <div class="val num">${byTime ? hours(all.moving_time) : distanceOf(all.distance, d.group, 0)}</div>
           <div class="sub num">${esc(t(`count.${d.group}`, { n: all.count }))}${byTime || d.group === "swim" ? "" : ` · ↑ ${elevation(all.elevation_gain)}`}</div>
           <div class="sub">${all.since ? esc(t("dash.since", { date: date(all.since) })) : ""}</div></button>
-      </div>
-      ${planTile(d.plan)}
-      ${loadTile(d)}
-      <div id="goalTiles" class="goal-tiles" hidden></div>
-      <a id="weightTile" class="card goal-tile" href="#weight" hidden></a>
-      <div class="grid dash">
+      </div>`,
+    plan: planTile(d.plan),
+    load: loadTile(d),
+    goals: '<div id="goalTiles" class="goal-tiles" hidden></div>',
+    weight: '<a id="weightTile" class="card goal-tile" href="#weight" hidden></a>',
+    weekly: `<div class="grid dash">
         <section class="card"><div class="weekly-head"><h2>${esc(t(byTime ? "dash.weekly_time" : hasClimb(d) && weeklyMetric === "elevation" ? "dash.weekly_elevation" : "dash.weekly"))}</h2>
           ${hasClimb(d) ? `<div class="seg">${["distance", "elevation"].map((m) => `<button class="${m === weeklyMetric ? "on" : ""}" data-wm="${m}">${m === "distance" ? (units === "imperial" ? "mi" : "km") : `↑ ${units === "imperial" ? "ft" : "m"}`}</button>`).join("")}</div>` : ""}</div>
           ${weeklyChart(d.weekly, d)}
           ${hasClimb(d) && weeklyMetric === "elevation" ? climbLine(d.weekly) : ""}
           <div class="muted" style="font-size:14px">${esc(t("dash.streak", { n: d.streak_weeks }))}</div></section>
         <section class="card"><h2>${esc(t("dash.recent"))}</h2><ul class="list">${d.recent.map(activityRow).join("")}</ul></section>
-      </div>
-      <section class="card">
+      </div>`,
+    calendar: `<section class="card">
         <div class="cal-head"><h2>${esc(t("cal.title"))}</h2><a href="#year/${new Date().getFullYear()}">${esc(t("year.link"))} →</a></div>
         <div class="cal-scroll" id="cal"></div>${calendarLegend()}
-      </section>
+      </section>`,
+  };
+  view.innerHTML = `
+    <div class="grid">
+      ${groupChips(d.groups, d.group)}
+      ${sourcesLine()}${garminLine()}
+      ${ordered(DASHBOARD_BLOCKS, status.settings.dashboard_order).map((k) => blocks[k]).join("")}
     </div>`;
   view.querySelectorAll(".list li").forEach((li) => (li.onclick = () => { location.hash = "#activities"; pendingDetail = +li.dataset.id; }));
   renderCalendarCard(d.group);
@@ -2876,6 +2892,54 @@ const THEMES = { forest: "#1f7a5a", ocean: "#1d5fa8", violet: "#6741b0", berry: 
   mint: "#7fcfae", sky: "#8cc4ef", lavender: "#b9a5ec", peach: "#f6b48c", rose: "#f2a7c0" };
 const applyTheme = (name) => { document.documentElement.dataset.theme = THEMES[name] ? name : "forest"; };
 
+// ---------- settings: order of the menu tabs and of the dashboard blocks ----------
+
+const DASHBOARD_LABELS = { summary: "dash.block.summary", plan: "plan.title", load: "load.title", goals: "goals.title", weight: "weight.title", weekly: "dash.block.weekly", calendar: "cal.title" };
+const ORDERS = {
+  nav: { setting: "nav_order", keys: () => NAV_VIEWS, label: (k) => t(`nav.${k}`) },
+  dashboard: { setting: "dashboard_order", keys: () => DASHBOARD_BLOCKS, label: (k) => t(DASHBOARD_LABELS[k]) },
+};
+
+function orderList(kind) {
+  const o = ORDERS[kind], keys = ordered(o.keys(), status.settings[o.setting]);
+  return `<ol class="order-list" data-order="${kind}">${keys.map((k, i) => `
+    ${kind === "nav" && i === NAV_BAR ? `<li class="order-sep" aria-hidden="true">${esc(t("set.order_more"))}</li>` : ""}
+    <li><span class="order-pos num">${i + 1}</span><span class="order-name">${esc(o.label(k))}</span>
+      <button type="button" data-key="${k}" data-move="-1" aria-label="${esc(t("set.order_up", { name: o.label(k) }))}" ${i === 0 ? "disabled" : ""}>↑</button>
+      <button type="button" data-key="${k}" data-move="1" aria-label="${esc(t("set.order_down", { name: o.label(k) }))}" ${i === keys.length - 1 ? "disabled" : ""}>↓</button></li>`).join("")}</ol>
+    ${status.settings[o.setting] ? `<button type="button" class="link" data-order-reset="${kind}">${esc(t("set.order_reset"))}</button>` : ""}`;
+}
+
+function orderCard() {
+  return `<section class="card">
+    <h3>${esc(t("set.order_nav"))}</h3>
+    <p class="muted" style="font-size:14px">${esc(t("set.order_nav_hint", { n: NAV_BAR }))}</p>
+    ${orderList("nav")}
+    <h3 style="margin-top:22px">${esc(t("set.order_dashboard"))}</h3>
+    <p class="muted" style="font-size:14px">${esc(t("set.order_dashboard_hint"))}</p>
+    ${orderList("dashboard")}
+  </section>`;
+}
+
+async function saveOrder(kind, order, focus) {
+  const o = ORDERS[kind];
+  status.settings[o.setting] = order;
+  if (kind === "nav") applyNavOrder(order);
+  renderSettings(); // at once, the save follows
+  if (focus) document.querySelector(`[data-order="${kind}"] [data-key="${focus.key}"][data-move="${focus.move}"]:not(:disabled)`)?.focus();
+  await api("PUT", "/api/settings", { [o.setting]: order });
+}
+
+function bindOrderCard() {
+  document.querySelectorAll(".order-list [data-move]").forEach((b) => (b.onclick = () => {
+    const kind = b.closest("[data-order]").dataset.order, o = ORDERS[kind];
+    const keys = ordered(o.keys(), status.settings[o.setting]);
+    const i = keys.indexOf(b.dataset.key), j = i + +b.dataset.move;
+    [keys[i], keys[j]] = [keys[j], keys[i]];
+    saveOrder(kind, keys, { key: b.dataset.key, move: b.dataset.move });
+  }));
+  document.querySelectorAll("[data-order-reset]").forEach((b) => (b.onclick = () => saveOrder(b.dataset.orderReset, null)));
+}
 
 function renderSettings() {
   const s = status;
@@ -2899,6 +2963,7 @@ function renderSettings() {
           ? `${esc(t("set.home_set", { lat: nf(s.settings.home.lat, 4), lon: nf(s.settings.home.lon, 4) }))} · <button class="link danger-link" id="forgetHome">${esc(t("set.home_forget"))}</button>`
           : esc(t("set.home_none"))}</p>
       </section>
+      ${orderCard()}
       <section class="card">
         <h3>${esc(t("set.connection"))}</h3>
         ${s.mode === "strava" ? `<p>${esc(t("set.athlete", { name }))}<br><span class="muted">${esc(t("set.last_sync", { when: last }))}</span></p>
@@ -2936,6 +3001,7 @@ function renderSettings() {
     status.settings.theme = theme;
     renderSettings();
   }; });
+  bindOrderCard();
   $("#reset").onclick = () => resetAll(s.mode !== "demo");
   $("#forgetHome")?.addEventListener("click", async () => {
     await api("PUT", "/api/settings", { home: null });

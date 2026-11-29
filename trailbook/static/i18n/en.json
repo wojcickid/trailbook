@@ -675,5 +675,15 @@
   "courses.times_title": "completed {n} times",
   "courses.times_title.one": "completed once",
   "courses.all_years": "{n} times in all years.",
-  "nav.more": "More"
+  "nav.more": "More",
+  "set.order_nav": "Menu order",
+  "set.order_nav_hint": "On phones the first {n} tabs are in the bottom bar, the rest under “More”.",
+  "set.order_more": "Under “More” on phones",
+  "set.order_dashboard": "Dashboard order",
+  "set.order_dashboard_hint": "Blocks without data (e.g. no plan or goals) are not shown.",
+  "set.order_up": "Move {name} up",
+  "set.order_down": "Move {name} down",
+  "set.order_reset": "Default order",
+  "dash.block.summary": "Week, month, year, all time",
+  "dash.block.weekly": "Weekly chart and recent activities"
 }

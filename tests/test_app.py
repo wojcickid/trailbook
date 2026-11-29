@@ -123,6 +123,8 @@ def test_settings_validation(client):
         "default_group": "ride",
         "home": None,
         "theme": "forest",
+        "nav_order": None,
+        "dashboard_order": None,
     }
     assert client.put("/api/settings", json={"home": {"lat": 51.19612345, "lon": 22.545}}).status_code == 200
     assert client.get("/api/status").json()["settings"]["home"] == {"lat": 51.196123, "lon": 22.545}
@@ -402,3 +404,17 @@ def test_weight_goal_endpoints(client):
         "change_7": None,
         "change_30": None,
     }
+
+
+def test_menu_and_dashboard_order(client):
+    order = ["map", "courses", "dashboard", "activities", "plan", "records", "settings"]
+    assert client.put("/api/settings", json={"nav_order": order}).status_code == 200
+    assert client.put("/api/settings", json={"dashboard_order": ["calendar", "summary"]}).status_code == 200
+    settings = client.get("/api/status").json()["settings"]
+    assert settings["nav_order"] == order and settings["dashboard_order"] == ["calendar", "summary"]
+    client.put("/api/settings", json={"units": "metric"})  # leaving them out keeps them
+    assert client.get("/api/status").json()["settings"]["nav_order"] == order
+    assert client.put("/api/settings", json={"nav_order": ["map", "map"]}).status_code == 400
+    assert client.put("/api/settings", json={"dashboard_order": ["chess"]}).status_code == 400
+    assert client.put("/api/settings", json={"nav_order": None}).status_code == 200
+    assert client.get("/api/status").json()["settings"]["nav_order"] is None

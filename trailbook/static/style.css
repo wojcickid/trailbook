@@ -585,3 +585,13 @@ textarea { resize: vertical; }
 .themes button { display: flex; align-items: center; gap: 8px; padding: 8px 12px; font-weight: 500; }
 .themes button.on { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
 .themes .dot { width: 18px; height: 18px; border-radius: 50%; flex: none; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .15); }
+
+/* settings: order of the menu tabs and dashboard blocks */
+.order-list { list-style: none; margin: 8px 0 10px; padding: 0; }
+.order-list li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); }
+.order-list li:first-child { border-top: 0; }
+.order-list .order-pos { width: 22px; color: var(--muted); font-size: 14px; text-align: right; }
+.order-list .order-name { flex: 1; min-width: 0; }
+.order-list button { padding: 4px 10px; min-width: 40px; }
+.order-list li.order-sep { border-top: 1px dashed var(--line); padding: 10px 0 4px 30px; font-size: 13px; color: var(--muted); }
+.order-list li.order-sep + li { border-top: 0; }

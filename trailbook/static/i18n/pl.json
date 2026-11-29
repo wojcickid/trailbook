@@ -675,5 +675,15 @@
   "courses.times_title": "ukończona {n} razy",
   "courses.times_title.one": "ukończona raz",
   "courses.all_years": "We wszystkich latach: {n}×.",
-  "nav.more": "Więcej"
+  "nav.more": "Więcej",
+  "set.order_nav": "Kolejność menu",
+  "set.order_nav_hint": "Na telefonie pierwsze {n} zakładek jest w dolnym pasku, reszta pod „Więcej”.",
+  "set.order_more": "Pod „Więcej” na telefonie",
+  "set.order_dashboard": "Kolejność na Pulpicie",
+  "set.order_dashboard_hint": "Bloki bez danych (np. gdy nie ma planu albo celów) nie są pokazywane.",
+  "set.order_up": "Przesuń w górę: {name}",
+  "set.order_down": "Przesuń w dół: {name}",
+  "set.order_reset": "Przywróć domyślną kolejność",
+  "dash.block.summary": "Tydzień, miesiąc, rok, łącznie",
+  "dash.block.weekly": "Wykres tygodni i ostatnie aktywności"
 }

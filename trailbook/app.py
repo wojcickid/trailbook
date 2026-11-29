@@ -38,6 +38,9 @@ THEMES = (
     *("forest", "ocean", "violet", "berry", "sunset", "graphite"),
     *("mint", "sky", "lavender", "peach", "rose"),  # pastel
 )  # the first is the default
+# tabs of the menu and blocks of the dashboard, in their default order; the user may save another one
+NAV_VIEWS = ("dashboard", "activities", "plan", "map", "courses", "records", "settings")
+DASHBOARD_BLOCKS = ("summary", "plan", "load", "goals", "weight", "weekly", "calendar")
 STATE_TTL = 600  # seconds an OAuth "state" stays valid
 MAX_UPLOAD = 4 * 1024**3  # the Strava export with all activity files can be large
 
@@ -132,6 +135,8 @@ def create_app(
                 "default_group": db.get("default_group", "auto"),
                 "home": db.get("home"),
                 "theme": db.get("theme", THEMES[0]),
+                "nav_order": db.get("nav_order"),  # null: the default order
+                "dashboard_order": db.get("dashboard_order"),
             },
             "setup": {
                 "has_app": app_cfg is not None,
@@ -167,13 +172,16 @@ def create_app(
         default_group: str | None = None
         home: PlaceIn | None = None  # null forgets it
         theme: str | None = None
+        nav_order: list[str] | None = None  # null goes back to the default order
+        dashboard_order: list[str] | None = None
 
     @app.put("/api/settings")
     def put_settings(body: SettingsIn) -> dict[str, bool]:
         """Language (en, pl), units (metric, imperial), the default sport group of the dashboard and home
         (where the activities filter by start place begins) and the colour theme (forest, ocean, violet,
         berry, sunset, graphite or pastel mint, sky, lavender, peach, rose) – one per instance, so two
-        instances are easy to tell apart."""
+        instances are easy to tell apart. ``nav_order`` and ``dashboard_order`` order the menu tabs and the
+        dashboard blocks (names left out keep their default place after the listed ones; null resets)."""
         if body.language is not None:
             if body.language not in LANGUAGES:
                 raise HTTPException(400, "unsupported language")
@@ -190,6 +198,16 @@ def create_app(
             if body.theme not in THEMES:
                 raise HTTPException(400, "unknown theme")
             db.set("theme", body.theme)
+        for key, known in (("nav_order", NAV_VIEWS), ("dashboard_order", DASHBOARD_BLOCKS)):
+            if key not in body.model_fields_set:
+                continue
+            order = getattr(body, key)
+            if order is None:
+                db.delete(key)
+            elif len(set(order)) != len(order) or not set(order) <= set(known):
+                raise HTTPException(400, f"{key}: unknown or repeated names")
+            else:
+                db.set(key, order)
         if "home" in body.model_fields_set:
             if body.home is None:
                 db.delete("home")
