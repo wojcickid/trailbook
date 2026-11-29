@@ -6,6 +6,19 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-11-29
+
+### Added
+- Routes: a new tab that groups activities into the routes you repeat (the same sport, start and
+  finish, length and way), with how often and when each was done, the best time, a thumbnail and a
+  map with all its activities, filtered by sport and year. The completion index iN means N routes done
+  at least N times each, with the completions missing for the next step. API: `GET /api/courses`.
+- Settings: the order of the menu tabs and of the dashboard blocks, with a reset to the default.
+  API: `nav_order` and `dashboard_order` in `PUT /api/settings`.
+
+### Changed
+- On phones the bottom bar holds the first five tabs; the sixth button opens the rest above it.
+
 ## [0.24.0] - 2026-11-25
 
 ### Added
