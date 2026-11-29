@@ -198,7 +198,7 @@ function route(notice) {
   // Strava's API terms ask for the attribution where its API data is shown; an archive or Garmin needs none
   $("#poweredBy").hidden = status.mode !== "strava";
   renderBanner(notice);
-  ({ dashboard: renderDashboard, activities: renderActivities, settings: renderSettings, period: renderPeriod, records: renderRecords, map: renderMap, year: renderYear,
+  ({ dashboard: renderDashboard, activities: renderActivities, settings: renderSettings, period: renderPeriod, records: renderRecords, map: renderMap, courses: renderCourses, year: renderYear,
     races: () => renderRaces(/^\d+$/.test(rest[0] || "") ? +rest[0] : null), form: renderForm, goals: renderGoals, weight: renderWeight, plan: renderPlan }[view] || renderDashboard)();
 }
 window.addEventListener("hashchange", () => route());
@@ -1145,6 +1145,141 @@ function revealRoute(line) {
       paddingTopLeft: pad.tl, paddingBottomRight: pad.br, duration: 0.5, maxZoom: heatMap.getZoom(),
     });
   }
+}
+
+// ---------- courses: routes done again and again, and the completion index ----------
+
+// the server groups activities into courses (same start, finish, length and way); the index is the
+// largest n such that n courses were each completed n times, counted in the chosen year or in all
+const courseState = { group: null, year: "", repeated: true, open: null, shown: 50 };
+let courseData = null;
+const COURSE_PAGE = 50;
+
+// a tiny drawing of the route (north up), for the course list
+function routeThumb(encoded, size = 46) {
+  const pts = decodePolyline(encoded);
+  if (pts.length < 2) return `<span class="course-thumb" aria-hidden="true"></span>`;
+  const k = Math.cos((pts[0][0] * Math.PI) / 180);
+  const xy = pts.map(([la, lo]) => [lo * k, -la]);
+  const xs = xy.map((p) => p[0]), ys = xy.map((p) => p[1]);
+  const [x0, y0] = [Math.min(...xs), Math.min(...ys)];
+  const span = Math.max(Math.max(...xs) - x0, Math.max(...ys) - y0) || 1;
+  const pad = 4, scale = (size - 2 * pad) / span;
+  const ox = pad + (size - 2 * pad - (Math.max(...xs) - x0) * scale) / 2, oy = pad + (size - 2 * pad - (Math.max(...ys) - y0) * scale) / 2;
+  const p = xy.map(([x, y]) => [ox + (x - x0) * scale, oy + (y - y0) * scale].map((v) => v.toFixed(1)));
+  return `<svg class="course-thumb" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" aria-hidden="true">
+    <polyline points="${p.map((q) => q.join(",")).join(" ")}" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="${p[0][0]}" cy="${p[0][1]}" r="2.6" class="start"/></svg>`;
+}
+
+async function renderCourses() {
+  if (courseState.group === null) {
+    const g = status.settings.default_group;
+    courseState.group = g && g !== "auto" ? g : "all";
+  }
+  $("#view").innerHTML = `<div class="map-bar"><h1>${esc(t("courses.title"))}</h1>
+      <select id="courseYear" aria-label="${esc(t("map.all_years"))}"></select>
+      <span class="muted" id="courseCount">${esc(t("map.loading"))}</span></div>
+    <div id="courseChips"></div><div id="courseBody"></div>`;
+  await loadCourses();
+}
+
+async function loadCourses() {
+  const s = courseState;
+  const d = await api("GET", `/api/courses?group=${s.group}${s.year ? `&year=${s.year}` : ""}`);
+  if (!location.hash.startsWith("#courses")) return; // the user moved on meanwhile
+  courseData = d;
+  $("#courseYear").innerHTML = `<option value="">${esc(t("map.all_years"))}</option>` + d.years.map((y) => `<option>${y}</option>`).join("");
+  $("#courseYear").value = s.year;
+  $("#courseYear").onchange = (e) => { s.year = e.target.value; s.shown = COURSE_PAGE; loadCourses(); };
+  $("#courseChips").innerHTML = groupChips(d.groups, s.group);
+  $("#courseChips").querySelectorAll("[data-group]").forEach((b) => (b.onclick = () => {
+    const restore = keepChipScroll(); s.group = b.dataset.group; s.shown = COURSE_PAGE; s.open = null; loadCourses().then(restore);
+  }));
+  revealChip();
+  if (!d.years.length) {
+    $("#courseCount").textContent = "";
+    $("#courseYear").hidden = true;
+    $("#courseBody").innerHTML = `<div class="card muted">${esc(t("map.empty"))}</div>`;
+    return;
+  }
+  detailPool = d.courses.flatMap((c) => c.activities);
+  $("#courseBody").innerHTML = `${indexCard(d)}
+    <div class="acts-wrap"><div class="card">
+      <label class="goal-dash course-filter"><input type="checkbox" id="onlyRepeated" ${s.repeated ? "checked" : ""}> ${esc(t("courses.only_repeated", { n: d.repeated }))}</label>
+      <ul class="list courses" id="courseList"></ul>
+      <div style="margin-top:12px"><button id="courseMore" hidden>${esc(t("act.more"))}</button></div>
+    </div><div class="side" id="side"></div></div>`;
+  $("#onlyRepeated").onchange = (e) => { s.repeated = e.target.checked; s.shown = COURSE_PAGE; drawCourseList(); };
+  $("#courseMore").onclick = () => { s.shown += COURSE_PAGE; drawCourseList(); };
+  drawCourseList();
+}
+
+function indexCard(d) {
+  const counts = d.courses.map((c) => c.count);
+  // the staircase: the most completed courses as bars, a line at the index, the next step dashed
+  const bars = counts.slice(0, Math.max(d.index + 4, 8));
+  const top = Math.max(d.index + 1, ...bars.slice(0, d.index + 1), 1);
+  const cap = Math.min(top, (d.index + 1) * 2.5);
+  const h = (v) => `${Math.max(3, (Math.min(v, cap) / cap) * 100)}%`;
+  const next = d.next.missing === 0 ? "" : t("courses.next", { target: d.next.target, n: d.next.missing });
+  return `<section class="card course-index">
+    <div class="ci-head">
+      <div class="ci-value" aria-label="${esc(t("courses.index"))} ${d.index}"><span>i</span><b class="num">${d.index}</b></div>
+      <div class="ci-text"><b>${esc(d.index ? t("courses.index_line", { n: d.index }) : t("courses.index_zero"))}</b>
+        <div class="muted">${esc(next)}</div>
+        <div class="muted ci-help">${esc(t("courses.help"))}</div></div>
+    </div>
+    ${bars.length ? `<div class="ci-stairs" aria-hidden="true">
+      <div class="ci-line" style="bottom:${h(d.index)}"></div>
+      ${bars.map((v, i) => `<div class="ci-bar ${i < d.index ? "in" : ""}" style="height:${h(v)}" title="${v}×"></div>`).join("")}</div>` : ""}
+  </section>`;
+}
+
+function drawCourseList() {
+  const s = courseState, d = courseData;
+  const list = d.courses.filter((c) => !s.repeated || c.count > 1);
+  $("#courseCount").textContent = t("courses.count", { n: list.length });
+  $("#courseList").innerHTML = list.length ? list.slice(0, s.shown).map((c) => {
+    const rank = d.courses.indexOf(c);
+    return `<li class="course${rank < d.index ? " in-index" : ""}${s.open === c.id ? " open" : ""}" data-course="${c.id}" aria-expanded="${s.open === c.id}">
+      ${routeThumb(c.polyline)}
+      <span class="main"><div class="name">${icon(c.sport_type)} ${esc(c.name)}</div>
+        <div class="meta">${[distanceOf(c.distance, c.group), t("courses.last", { date: date(c.last) }), t("courses.best", { time: duration(c.best.moving_time) })].map(esc).join(" · ")}</div></span>
+      <span class="times num" title="${esc(t("courses.times_title", { n: c.count }))}">${c.count}×</span></li>
+      ${s.open === c.id ? courseDetail(c) : ""}`;
+  }).join("") : `<li class="muted" style="cursor:default">${esc(t("courses.none_repeated"))}</li>`;
+  $("#courseMore").hidden = list.length <= s.shown;
+  $("#courseList").querySelectorAll("[data-course]").forEach((li) => (li.onclick = () => {
+    s.open = s.open === +li.dataset.course ? null : +li.dataset.course;
+    drawCourseList();
+  }));
+  $("#courseList").querySelectorAll(".course-detail [data-id]").forEach((li) => (li.onclick = () => showDetail(+li.dataset.id)));
+  const open = d.courses.find((c) => c.id === s.open);
+  if (open && $("#courseMap")) courseMap(open);
+}
+
+function courseDetail(c) {
+  const more = c.count_all > c.count ? `<p class="muted">${esc(t("courses.all_years", { n: c.count_all }))}</p>` : "";
+  return `<li class="course-detail"><div>
+    <div id="courseMap" class="detail-map"></div>${more}
+    <ul class="list">${c.activities.map((a) => activityRow(a).replace("<li ", `<li class="${a.id === c.best.id ? "best" : ""}" `)).join("")}</ul>
+  </div></li>`;
+}
+
+async function courseMap(c) {
+  const L = await loadLeaflet();
+  const el = $("#courseMap");
+  if (!el) return;
+  const full = await api("GET", `/api/activity/${c.id}`).catch(() => null);
+  if (!document.body.contains(el)) return;
+  const pts = decodePolyline(full?.summary_polyline || c.polyline);
+  const map = baseMap(L, el, { zoomControl: false, scrollWheelZoom: false });
+  const color = ["dark", "borders_dark"].includes(mapStyleName()) ? "#7aa2ff" : "#1d4ed8";
+  const line = L.polyline(pts, { color, weight: 4 }).addTo(map);
+  L.circleMarker(pts[pts.length - 1], { radius: 6, color: "#fff", weight: 2, fillColor: "#dc2626", fillOpacity: 1 }).addTo(map);
+  L.circleMarker(pts[0], { radius: 6, color: "#fff", weight: 2, fillColor: "#16a34a", fillOpacity: 1 }).addTo(map);
+  map.fitBounds(line.getBounds(), { padding: [16, 16] });
 }
 
 // the activity with its route and extras, asked for once however many parts of the details need it
@@ -2719,6 +2854,7 @@ async function renderRecords() {
 const THEMES = { forest: "#1f7a5a", ocean: "#1d5fa8", violet: "#6741b0", berry: "#b0275f", sunset: "#b0501a", graphite: "#3d4a5c",
   mint: "#7fcfae", sky: "#8cc4ef", lavender: "#b9a5ec", peach: "#f6b48c", rose: "#f2a7c0" };
 const applyTheme = (name) => { document.documentElement.dataset.theme = THEMES[name] ? name : "forest"; };
+
 
 function renderSettings() {
   const s = status;

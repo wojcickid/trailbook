@@ -41,6 +41,9 @@ Bez kont, bez chmury, bez śledzenia.
   powtórzenia, tętno albo tempo, ćwiczenia siłowe z seriami i ciężarem), zob. „Wysyłanie planu do Garmina”.
 - **Mapa cieplna**: wszystkie trasy na jednej mapie, z filtrem sportu i roku – najczęściej używane ścieżki
   świecą najmocniej. Kliknięcie trasy pokazuje szczegóły; każda aktywność ma też małą mapkę swojej trasy.
+- **Trasy**: aktywności pogrupowane w powtarzane trasy (ten sam start, meta, długość i przebieg) – ile razy
+  i kiedy, najlepszy czas oraz indeks ukończeń: *i*n to n tras pokonanych co najmniej n razy. Filtr sportu
+  i roku.
 - **Wyniki**:
   - *Rekordy*: rekordy biegowe na 5 km, 10 km, półmaraton, maraton, 50 km i 100 km, z najlepszym wynikiem
     z ostatnich 12 miesięcy, najlepszym w każdym roku i pięcioma najszybszymi.

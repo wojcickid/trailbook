@@ -188,13 +188,22 @@ def _route(rnd: random.Random, km: float, heading: float, loop: bool) -> list[tu
 def _add_routes(activities: list[dict[str, Any]], rnd: random.Random) -> None:
     # a handful of favourite directions, so routes overlap the way real ones do
     favourites = [rnd.uniform(0, 2 * math.pi) for _ in range(6)]
+    # and a few routes done again and again (for the courses view): (sport, km) → points
+    regular: dict[tuple[str, float], list[tuple[float, float]]] = {}
     for a in activities:
         if a["sport_type"] in ("Swim", "WeightTraining") or not a["distance"]:
             continue
         km = a["distance"] / 1000
-        heading = rnd.choice(favourites) + rnd.gauss(0, 0.25)
-        loop = km < 25 and rnd.random() < 0.8
-        a["summary_polyline"] = tracks.encode(tracks.simplify(_route(rnd, min(km, 60), heading, loop)))
+        same = [p for (s, k), p in regular.items() if s == a["sport_type"] and abs(k - km) <= 0.06 * k]
+        if same and rnd.random() < 0.75:
+            points = [(lat + rnd.gauss(0, 0.00004), lon + rnd.gauss(0, 0.00006)) for lat, lon in same[0]]
+        else:
+            heading = rnd.choice(favourites) + rnd.gauss(0, 0.25)
+            loop = km < 25 and rnd.random() < 0.8
+            points = _route(rnd, min(km, 60), heading, loop)
+            if km < 25 and len(regular) < 24 and rnd.random() < 0.3:
+                regular[(a["sport_type"], km)] = points
+        a["summary_polyline"] = tracks.encode(tracks.simplify(points))
 
 
 def weights(end: date | None = None, days: int = 400, seed: int = 7) -> list[dict[str, Any]]:

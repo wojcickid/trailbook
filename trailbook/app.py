@@ -22,7 +22,7 @@ from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__, archive, demo, garmin, garmin_plan, sports, stats
+from . import __version__, archive, courses, demo, garmin, garmin_plan, sports, stats
 from .config import Config
 from .db import Database
 from .strava import StravaClient, StravaError
@@ -55,6 +55,7 @@ API_TAGS = {
     "form": "statistics",
     "records": "statistics",
     "heatmap": "statistics",
+    "courses": "statistics",
     "activities": "activities",
     "activity": "activities",
     "races": "races",
@@ -663,6 +664,11 @@ def create_app(
     def get_heatmap(group: str = sports.ALL, year: int | None = None) -> dict[str, Any]:
         """Encoded routes of all activities with a route, for one sport group and optionally one year."""
         return stats.heatmap(db, group, year)
+
+    @app.get("/api/courses")
+    def get_courses(group: str = sports.ALL, year: int | None = None) -> dict[str, Any]:
+        """Repeated routes: activities grouped by start, finish, length and way, with the completion index."""
+        return courses.courses(db, group, year)
 
     @app.get("/api/activity/{activity_id}")
     def get_activity(activity_id: int) -> dict[str, Any]:

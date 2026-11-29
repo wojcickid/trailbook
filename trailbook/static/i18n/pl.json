@@ -657,5 +657,22 @@
   "weight.goal.state.done": "🏁 Cel osiągnięty",
   "weight.goal.state.missed": "Termin minął",
   "weight.goal.state.in_progress": "W toku",
-  "weight.goal.state.no_data": "Brak ważeń"
+  "weight.goal.state.no_data": "Brak ważeń",
+  "nav.courses": "Trasy",
+  "courses.title": "Trasy",
+  "courses.count": "tras: {n}",
+  "courses.index": "Indeks ukończeń",
+  "courses.index_line": "Tras ukończonych co najmniej {n} razy: {n}",
+  "courses.index_line.one": "1 trasa ukończona co najmniej raz",
+  "courses.index_zero": "Nie ukończono jeszcze żadnej trasy",
+  "courses.next": "Do i{target} brakuje ukończeń: {n}",
+  "courses.next.one": "Do i{target} brakuje jednego ukończenia",
+  "courses.help": "Aktywności tworzą jedną trasę, gdy zaczynają się i kończą w tych samych miejscach, mają podobną długość i ten sam przebieg.",
+  "courses.only_repeated": "Tylko trasy pokonane więcej niż raz ({n})",
+  "courses.none_repeated": "W tym okresie żadna trasa się nie powtórzyła.",
+  "courses.last": "ostatnio {date}",
+  "courses.best": "najlepiej {time}",
+  "courses.times_title": "ukończona {n} razy",
+  "courses.times_title.one": "ukończona raz",
+  "courses.all_years": "We wszystkich latach: {n}×."
 }

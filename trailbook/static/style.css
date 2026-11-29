@@ -166,6 +166,32 @@ ol.top button { display: flex; gap: 12px; width: 100%; border: 0; background: no
 .map-section.map-window { position: fixed; inset: 0; z-index: 30; background: var(--bg); padding: 12px; overflow: auto; }
 @media (max-width: 899px) { .map-full-btn span { display: none; } }
 
+/* courses: repeated routes and the completion index */
+#courseChips .chips { margin-bottom: 10px; }
+.course-index { margin-bottom: 16px; display: grid; gap: 14px; }
+@media (min-width: 900px) { .course-index { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; } }
+.ci-head { display: flex; gap: 16px; align-items: center; }
+.ci-value { flex: none; display: flex; align-items: baseline; gap: 1px; color: var(--accent-ink); line-height: 1; }
+.ci-value span { font-size: 26px; font-weight: 700; font-style: italic; }
+.ci-value b { font-size: 52px; font-weight: 800; }
+.ci-text { display: grid; gap: 3px; font-size: 14px; }
+.ci-text b { font-size: 16px; }
+.ci-help { font-size: 13px; }
+.ci-stairs { position: relative; display: flex; align-items: flex-end; gap: 3px; height: 84px; padding-top: 4px; }
+.ci-bar { flex: 1; max-width: 26px; border-radius: 4px 4px 0 0; background: var(--line); }
+.ci-bar.in { background: var(--heat); }
+.ci-line { position: absolute; left: 0; right: 0; border-top: 2px dashed var(--accent-ink); opacity: .55; }
+.course-filter { margin-bottom: 6px; }
+.list li.course .course-thumb { flex: none; width: 46px; height: 46px; border-radius: 10px; background: var(--bg); color: var(--muted); }
+.list li.course.in-index .course-thumb { color: var(--accent-ink); background: var(--accent-soft); }
+.course-thumb .start { fill: var(--card); stroke: currentColor; stroke-width: 1.6; }
+.list li.course .times { font-weight: 800; font-size: 18px; white-space: nowrap; min-width: 44px; text-align: right; }
+.list li.course.in-index .times { color: var(--accent-ink); }
+.list li.course.open { background: color-mix(in srgb, var(--accent-soft) 45%, transparent); border-radius: 10px 10px 0 0; }
+.list li.course-detail { display: block; cursor: default; border-top: 0; padding: 4px 2px 12px; }
+.course-detail .list li { padding-left: 8px; }
+.course-detail .list li.best .name::after { content: " 🏅"; }
+
 /* activity calendar */
 .cal-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .cal-head a { font-size: 14px; font-weight: 600; text-decoration: none; }

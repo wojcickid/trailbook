@@ -657,5 +657,22 @@
   "weight.goal.state.done": "🏁 Goal reached",
   "weight.goal.state.missed": "Date passed",
   "weight.goal.state.in_progress": "In progress",
-  "weight.goal.state.no_data": "No weigh-ins"
+  "weight.goal.state.no_data": "No weigh-ins",
+  "nav.courses": "Routes",
+  "courses.title": "Routes",
+  "courses.count": "routes: {n}",
+  "courses.index": "Completion index",
+  "courses.index_line": "{n} routes completed at least {n} times each",
+  "courses.index_line.one": "1 route completed at least once",
+  "courses.index_zero": "No routes completed yet",
+  "courses.next": "{n} more completions to reach i{target}",
+  "courses.next.one": "1 more completion to reach i{target}",
+  "courses.help": "Activities are grouped into a route when they start and finish in the same places, are about as long and take the same way.",
+  "courses.only_repeated": "Only routes done more than once ({n})",
+  "courses.none_repeated": "No route repeated yet in this period.",
+  "courses.last": "last {date}",
+  "courses.best": "best {time}",
+  "courses.times_title": "completed {n} times",
+  "courses.times_title.one": "completed once",
+  "courses.all_years": "{n} times in all years."
 }

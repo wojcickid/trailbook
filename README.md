@@ -41,6 +41,9 @@ No accounts, no cloud, no tracking.
   rate or pace, strength exercises with sets and weight), see "Sending the plan to Garmin" below.
 - **Heatmap**: all your routes on one map, filtered by sport and year – the paths you use most glow
   brightest. Click a route for its details; each activity also shows a small map of its route.
+- **Routes**: activities grouped into the routes you repeat (same start, finish, length and way), how
+  often and when you did each, your best time, and the completion index: *i*n means n routes done at
+  least n times each. Filter by sport and year.
 - **Results**:
   - *Records*: running personal bests for 5 km, 10 km, half marathon, marathon, 50 km and 100 km, with
     the best of the last 12 months, the best of every year and the fastest five.
