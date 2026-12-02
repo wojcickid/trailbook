@@ -57,7 +57,9 @@ No accounts, no cloud, no tracking.
     "beat year X". Progress against a linear plan for today and against the year to beat, the pace needed
     per week until the end of the year, this week's share, and a projection from the median week of the
     last 8 weeks (so one long race does not inflate it); on track, close or slipping away. Shown on the
-    dashboard too.
+    dashboard too. Goals for every week or month as well: a fixed number you can change from this or the
+    next period on, or for one period only (past periods keep the target they had), or an automatic one
+    that follows the average of the weeks or months before plus a few per cent, within your limits.
 - **Two layouts**: one column with bottom tabs on phones, a sidebar and a grid on desktops.
 - **English and Polish**, metric and imperial units, light and dark mode and eleven colour themes, five of them pastel
   (handy when one household runs two instances).

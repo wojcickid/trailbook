@@ -1823,14 +1823,66 @@ function goalValue(v, g, digits = 0) {
   if (g.metric === "elevation") return elevation(v);
   return v > 0 ? distanceOf(v, g.sport_group, digits) : `0 ${g.sport_group === "swim" ? (units === "imperial" ? "yd" : "m") : GOAL_UNITS.distance()}`;
 }
+// what a weekly / monthly rule asks for, in a few words: "20 km" or "auto +10%"
+const ruleText = (r, g) => (r.mode === "auto" ? t("goals.auto_short", { pct: nf(r.increase, 0) }) : goalValue(r.target, g, 1));
 const goalTitle = (g) => g.period && g.period !== "year"
-  ? `${GROUP_ICON[g.sport_group]} ${t(`group.${g.sport_group}`)} · ${t(`goals.every_${g.period}`, { value: goalValue(g.target, g, 1) })}`
+  ? `${GROUP_ICON[g.sport_group]} ${t(`group.${g.sport_group}`)} · ${g.rule?.mode === "auto" ? t(`goals.auto_${g.period}`, { pct: nf(g.rule.increase, 0) }) : t(`goals.every_${g.period}`, { value: goalValue(g.rule ? g.rule.target : g.target, g, 1) })}`
   : `${GROUP_ICON[g.sport_group]} ${t(`group.${g.sport_group}`)} ${g.year} · ${g.beat_year ? t("goals.beat", { year: g.beat_year }) : t("goals.fixed", { value: goalValue(g.target, g) })}`;
 const goalPct = (g) => (g.target ? Math.floor((g.done / g.target) * 100) : 0);
 function goalBar(g, small = false) {
   const pct = Math.min(100, (g.done / g.target) * 100), plan = Math.min(100, (g.plan_today / g.target) * 100);
   return `<div class="goal-bar${small ? " small" : ""}" role="progressbar" aria-valuenow="${Math.round(pct)}" aria-valuemin="0" aria-valuemax="100">
     <div style="width:${pct}%"></div>${g.day >= 0 && g.remaining_days ? `<span class="mark" style="left:${plan}%" title="${esc(t("goals.plan_today", { value: goalValue(g.plan_today, g) }))}"></span>` : ""}</div>`;
+}
+
+// a goal value typed in the measure's unit (km or mi, m or yd for swimming, hours, m or ft) and back
+const goalUnit = (metric, group) => (metric === "distance" && group === "swim" ? (units === "imperial" ? "yd" : "m") : GOAL_UNITS[metric]());
+const goalFromInput = (n, metric, group) => metric === "time" ? n * 3600
+  : metric === "elevation" ? (units === "imperial" ? n / 3.28084 : n)
+  : group === "swim" ? (units === "imperial" ? n / 1.09361 : n)
+  : n * 1000 * (units === "imperial" ? KM_PER_MI : 1);
+const goalToInput = (v, metric, group) => {
+  if (v == null) return "";
+  const n = metric === "time" ? v / 3600
+    : metric === "elevation" ? (units === "imperial" ? v * 3.28084 : v)
+    : group === "swim" ? (units === "imperial" ? v * 1.09361 : v)
+    : v / 1000 / (units === "imperial" ? KM_PER_MI : 1);
+  return String(Math.round(n * 10) / 10);
+};
+
+// the rule of a weekly / monthly goal: a fixed target, or auto (the mean of the periods before + a few %)
+function ruleFields(p, period, metric, group, rule = { mode: "fixed" }, adding = false) {
+  const unit = goalUnit(metric, group), auto = rule.mode === "auto";
+  return `<div class="goal-kind" data-modes="${p}">
+      <label><input type="radio" name="${p}Mode" value="fixed" ${auto ? "" : "checked"}> ${esc(t("goals.mode_fixed"))}</label>
+      <label><input type="radio" name="${p}Mode" value="auto" ${auto ? "checked" : ""}> ${esc(t("goals.mode_auto"))}</label></div>
+    <div id="${p}FixedBox" ${auto ? "hidden" : ""}><label for="${p}Value" data-unit-label="goals.value">${esc(t("goals.value", { unit }))}</label>
+      <input id="${p}Value" inputmode="decimal" autocomplete="off" value="${esc(goalToInput(rule.mode === "fixed" ? rule.target : null, metric, group))}">
+      ${adding ? `<p class="muted goal-hint">${esc(t("goals.fixed_hint"))}</p>` : ""}</div>
+    <div id="${p}AutoBox" ${auto ? "" : "hidden"}>
+      <div class="two"><div><label for="${p}Min" data-unit-label="goals.min">${esc(t("goals.min", { unit }))}</label><input id="${p}Min" inputmode="decimal" autocomplete="off" value="${esc(goalToInput(rule.min_target, metric, group))}"></div>
+        <div><label for="${p}Max" data-unit-label="goals.max">${esc(t("goals.max", { unit }))}</label><input id="${p}Max" inputmode="decimal" autocomplete="off" value="${esc(goalToInput(rule.max_target, metric, group))}"></div></div>
+      <label for="${p}Pct">${esc(t("goals.increase"))}</label><input id="${p}Pct" inputmode="decimal" autocomplete="off" value="${esc(String(rule.increase ?? 10))}">
+      <p class="muted goal-hint" data-auto-hint>${esc(t(`goals.auto_hint_${period}`))}</p></div>`;
+}
+const ruleMode = (p) => document.querySelector(`[name=${p}Mode]:checked`).value;
+function bindRuleFields(p, onChange = () => {}) {
+  document.querySelectorAll(`[name=${p}Mode]`).forEach((r) => (r.onchange = () => {
+    $(`#${p}FixedBox`).hidden = ruleMode(p) !== "fixed";
+    $(`#${p}AutoBox`).hidden = ruleMode(p) !== "auto";
+    onChange();
+  }));
+}
+// the fields as the API takes them, or a message key when something is missing or wrong
+function readRule(p, metric, group) {
+  const num = (id) => parseNumber($(`#${p}${id}`).value);
+  if (ruleMode(p) === "fixed") {
+    const n = num("Value");
+    return n > 0 ? { mode: "fixed", target: goalFromInput(n, metric, group) } : "goals.invalid";
+  }
+  const min = num("Min"), max = num("Max"), pct = num("Pct");
+  if (!(min > 0) || (max !== null && !(max >= min)) || (pct !== null && !(pct >= 0 && pct <= 100))) return "goals.auto_invalid";
+  return { mode: "auto", min_target: goalFromInput(min, metric, group), max_target: max === null ? null : goalFromInput(max, metric, group), increase: pct ?? 10 };
 }
 
 // weekly / monthly goals: the current period against an even plan, then the finished periods as bars
@@ -1850,32 +1902,70 @@ function periodGoalCard(g) {
     if (g.remaining_days > 0) lines.push(esc(t("goals.per_day", { value: v(g.need_per_day, 1) })));
   }
   lines.push(esc(t(`goals.hits_${g.period}`, { hits: g.hits, n: g.history.length })) + (g.streak > 1 ? ` · ${esc(t(`goals.streak_${g.period}`, { n: g.streak }))}` : ""));
+  const rules = [];
+  if (g.only) rules.push(`${esc(t(`goals.only_${g.period}`, { value: goalValue(g.target, g, 1), usual: goalValue(g.usual, g, 1) }))} <button class="link" data-undo="${g.id}/${g.only.id}">${esc(t("goals.undo_only"))}</button>`);
+  else if (g.rule?.mode === "auto") {
+    const r = g.rule, limits = r.max_target ? t("goals.auto_range", { min: goalValue(r.min_target, g, 1), max: goalValue(r.max_target, g, 1) }) : t("goals.auto_min", { min: goalValue(r.min_target, g, 1) });
+    rules.push(esc(t(`goals.auto_line_${g.period}`, { n: g.auto_periods, base: goalValue(g.auto_base, g, 1), pct: nf(r.increase, 0), value: goalValue(g.target, g, 1) })) + ` (${esc(limits)})`);
+  }
+  if (g.upcoming) rules.push(`${esc(t("goals.upcoming", { date: date(g.upcoming.start, { day: "numeric", month: "long" }), value: ruleText(g.upcoming, g) }))} <button class="link" data-undo="${g.id}/${g.upcoming.id}">${esc(t("goals.undo_upcoming"))}</button>`);
+  const when = ["now", "next", "only"].map((w) => `<label><input type="radio" name="e${g.id}When" value="${w}" ${w === "now" ? "checked" : ""}> ${esc(t(`goals.when_${w}_${g.period}`))}</label>`).join("");
   return `<section class="card goal" data-goal="${g.id}">
     <div class="goal-head"><h2>${esc(goalTitle(g))}</h2><span class="goal-state ${g.state}">${esc(t(`goals.state.${g.state}`))}</span></div>
     <div class="goal-num num"><b>${esc(goalValue(g.done, g, 1))}</b> / ${esc(goalValue(g.target, g, 1))} <span class="muted">${goalPct(g)}%</span></div>
     ${goalBar(g)}
     ${g.remaining_days ? `<div class="muted goal-plan">▲ ${esc(t("goals.plan_today", { value: goalValue(g.plan_today, g, 1) }))}</div>` : ""}
     <p class="goal-lines">${lines.join("<br>")}</p>
+    ${rules.length ? `<p class="goal-lines goal-rules">${rules.join("<br>")}</p>` : ""}
     <div class="goal-chart" data-chart="${g.id}"></div>
+    <div class="goal-edit" id="e${g.id}Box" hidden>
+      <h3>${esc(t("goals.edit"))}</h3>
+      ${ruleFields(`e${g.id}`, g.period, g.metric, g.sport_group, g.only || g.rule)}
+      <div class="goal-when">${when}</div>
+      <p class="muted goal-hint">${esc(t(`goals.when_hint_${g.period}`))}</p>
+      <div style="margin-top:10px; display:flex; gap:10px"><button class="primary" data-save="${g.id}">${esc(t("goals.edit_save"))}</button><button data-cancel="${g.id}">${esc(t("goals.edit_cancel"))}</button></div>
+      <div class="msg bad" id="e${g.id}Msg"></div>
+    </div>
     <div class="goal-foot"><label class="goal-dash"><input type="checkbox" data-dash="${g.id}" ${g.dashboard ? "checked" : ""}> ${esc(t("goals.on_dashboard"))}</label>
-      <button class="link danger-link" data-del="${g.id}">${esc(t("goals.delete"))}</button></div>
+      <span class="goal-actions"><button class="link" data-edit="${g.id}">${esc(t("goals.edit"))}</button>
+      <button class="link danger-link" data-del="${g.id}">${esc(t("goals.delete"))}</button></span></div>
   </section>`;
 }
 
+// the change form of a weekly / monthly goal: "this period only" takes a fixed target
+function bindGoalEdit(g) {
+  const p = `e${g.id}`, box = $(`#${p}Box`);
+  const only = document.querySelector(`[name=${p}When][value=only]`);
+  const sync = () => {
+    only.disabled = ruleMode(p) === "auto";
+    if (only.disabled && only.checked) document.querySelector(`[name=${p}When][value=now]`).checked = true;
+  };
+  bindRuleFields(p, sync);
+  sync();
+  document.querySelector(`[data-edit="${g.id}"]`).onclick = () => { box.hidden = !box.hidden; };
+  document.querySelector(`[data-cancel="${g.id}"]`).onclick = () => { box.hidden = true; };
+  document.querySelector(`[data-save="${g.id}"]`).onclick = async () => {
+    const rule = readRule(p, g.metric, g.sport_group);
+    if (typeof rule === "string") { $(`#${p}Msg`).textContent = t(rule); return; }
+    const when = document.querySelector(`[name=${p}When]:checked`).value;
+    try { await api("POST", `/api/goals/${g.id}/changes`, { ...rule, when }); renderGoals(); } catch { $(`#${p}Msg`).textContent = t("goals.invalid"); }
+  };
+}
+
 function drawPeriodChart(el, g) {
-  const bars = [...g.history.map((h) => ({ ...h, now: false })), { start: g.start, done: g.done, hit: g.done >= g.target, now: true }];
+  const bars = [...g.history.map((h) => ({ target: g.target, ...h, now: false })), { start: g.start, done: g.done, target: g.target, hit: g.done >= g.target, now: true }];
   const W = Math.max(300, el.clientWidth), H = 150, L = 8, R = 8, T = 16, B = 22;
-  const top = Math.max(g.target, ...bars.map((b) => b.done)) * 1.1 || 1;
+  const top = Math.max(...bars.map((b) => Math.max(b.done, b.target))) * 1.1 || 1;
   const slot = (W - L - R) / bars.length, bw = Math.min(34, slot * 0.7);
   const Y = (v) => H - B - (v / top) * (H - T - B);
   const every = slot < 44 ? 2 : 1; // labels of every other bar on a phone, always the current one
   el.innerHTML = `<svg class="goal-svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(goalTitle(g))}">
     ${bars.map((b, i) => {
       const x = L + slot * i + (slot - bw) / 2;
-      return `<rect class="bar${b.hit ? " hit" : ""}${b.now ? " now" : ""}" x="${x.toFixed(1)}" y="${Y(b.done).toFixed(1)}" width="${bw.toFixed(1)}" height="${(H - B - Y(b.done)).toFixed(1)}" rx="3"><title>${esc(periodLabel(g, b.start))}: ${esc(goalValue(b.done, g, 1))}</title></rect>
+      return `<rect class="bar${b.hit ? " hit" : ""}${b.now ? " now" : ""}" x="${x.toFixed(1)}" y="${Y(b.done).toFixed(1)}" width="${bw.toFixed(1)}" height="${(H - B - Y(b.done)).toFixed(1)}" rx="3"><title>${esc(periodLabel(g, b.start))}: ${esc(goalValue(b.done, g, 1))} / ${esc(goalValue(b.target, g, 1))}</title></rect>
         ${(bars.length - 1 - i) % every === 0 ? `<text x="${(x + bw / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle">${esc(periodLabel(g, b.start))}</text>` : ""}`;
     }).join("")}
-    <line class="target" x1="${L}" x2="${W - R}" y1="${Y(g.target)}" y2="${Y(g.target)}"/>
+    <polyline class="target" points="${bars.map((b, i) => `${(L + slot * i).toFixed(1)},${Y(b.target).toFixed(1)} ${(L + slot * (i + 1)).toFixed(1)},${Y(b.target).toFixed(1)}`).join(" ")}"/>
     <text class="target-lbl" x="${W - R}" y="${Y(g.target) - 4}" text-anchor="end">${esc(goalValue(g.target, g, 1))}</text>
   </svg>`;
 }
@@ -1957,12 +2047,19 @@ async function renderGoals() {
           <label><input type="radio" name="gKind" value="fixed"> ${esc(t("goals.kind_fixed"))}</label>
         </div>
         <div id="gBeatBox"><select id="gBeat"></select></div>
+        <div id="gRuleBox" hidden>${ruleFields("gr", "week", "distance", "run", undefined, true)}</div>
         <div id="gFixedBox" hidden><label for="gValue" id="gValueLbl"></label><input id="gValue" inputmode="decimal" autocomplete="off"></div>
         <div style="margin-top:12px"><button class="primary" id="gAdd">${esc(t("goals.add_button"))}</button></div>
         <div class="msg bad" id="gMsg"></div>
       </section>
     </div>`;
   data.goals.forEach((g) => (g.period && g.period !== "year" ? drawPeriodChart : drawGoalChart)(view.querySelector(`[data-chart="${g.id}"]`), g));
+  data.goals.filter((g) => g.period !== "year").forEach(bindGoalEdit);
+  view.querySelectorAll("[data-undo]").forEach((b) => (b.onclick = async () => {
+    const [goal, change] = b.dataset.undo.split("/");
+    await api("DELETE", `/api/goals/${goal}/changes/${change}`);
+    renderGoals();
+  }));
   view.querySelectorAll("[data-dash]").forEach((c) => (c.onchange = () => api("PATCH", `/api/goals/${c.dataset.dash}`, { dashboard: c.checked })));
   view.querySelectorAll("[data-del]").forEach((b) => (b.onclick = async () => {
     if (!confirm(t("goals.delete_confirm"))) return;
@@ -1981,11 +2078,16 @@ async function renderGoals() {
     beat.disabled = !years.length;
     const previous = years.find(([y]) => +y < +year.value); // by default the year before
     if (previous) beat.value = previous[0];
-    $("#gValueLbl").textContent = t("goals.value", { unit: metric.value === "distance" && group.value === "swim" ? (units === "imperial" ? "yd" : "m") : GOAL_UNITS[metric.value]() });
+    const unit = goalUnit(metric.value, group.value);
+    $("#gValueLbl").textContent = t("goals.value", { unit });
+    $("#gRuleBox").querySelectorAll("[data-unit-label]").forEach((l) => (l.textContent = t(l.dataset.unitLabel, { unit })));
+    if (!yearly()) $("#gRuleBox [data-auto-hint]").textContent = t(`goals.auto_hint_${period.value}`);
     $("#gYearBox").hidden = $("#gKindBox").hidden = !yearly();
+    $("#gRuleBox").hidden = yearly();
     $("#gBeatBox").hidden = kind() !== "beat";
-    $("#gFixedBox").hidden = kind() !== "fixed";
+    $("#gFixedBox").hidden = !yearly() || kind() !== "fixed";
   };
+  bindRuleFields("gr");
   [group, year, metric, period].forEach((el) => (el.onchange = fill));
   view.querySelectorAll("[name=gKind]").forEach((r) => (r.onchange = fill));
   if (groups.includes("run")) group.value = "run";
@@ -1993,16 +2095,17 @@ async function renderGoals() {
   fill();
   $("#gAdd").onclick = async () => {
     const body = { sport_group: group.value, year: +year.value, metric: metric.value, period: period.value };
-    if (kind() === "beat") {
+    if (!yearly()) {
+      const rule = readRule("gr", metric.value, group.value);
+      if (typeof rule === "string") { $("#gMsg").textContent = t(rule); return; }
+      Object.assign(body, rule);
+    } else if (kind() === "beat") {
       if (!beat.value) { $("#gMsg").textContent = t("goals.invalid"); return; }
       body.beat_year = +beat.value;
     } else {
       const n = parseNumber($("#gValue").value);
       if (!(n > 0)) { $("#gMsg").textContent = t("goals.invalid"); return; }
-      body.target = metric.value === "time" ? n * 3600
-        : metric.value === "elevation" ? (units === "imperial" ? n / 3.28084 : n)
-        : group.value === "swim" ? (units === "imperial" ? n / 1.09361 : n)
-        : n * 1000 * (units === "imperial" ? KM_PER_MI : 1);
+      body.target = goalFromInput(n, metric.value, group.value);
     }
     try { await api("POST", "/api/goals", body); renderGoals(); } catch { $("#gMsg").textContent = t("goals.invalid"); }
   };

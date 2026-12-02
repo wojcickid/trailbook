@@ -619,6 +619,7 @@ def test_weekly_and_monthly_goal_progress(tmp_path):
     assert len(week["history"]) == 8 and week["history"][-1] == {
         "start": "2026-11-16",
         "done": 10000,
+        "target": 10000,
         "hit": True,
     }
     assert (
@@ -640,6 +641,98 @@ def test_weekly_and_monthly_goal_progress(tmp_path):
     assert hours["done"] == 21 * 720
     december = stats.period_goal_progress(db, {**goal, "period": "month"}, date(2026, 12, 31))
     assert december["start"] == "2026-12-01" and december["days"] == 31 and december["remaining_days"] == 0
+
+
+def test_period_goal_changes_keep_the_targets_periods_had(tmp_path):
+    db = Database(tmp_path / "t.db")
+    walk = lambda i, day, km: _run(i, day, km * 1000, km * 720, sport="Walk")  # noqa: E731
+    db.upsert_activities(
+        [
+            walk(1, "2026-11-30", 16),  # this week: Monday 30 November
+            walk(2, "2026-11-23", 18),  # last week
+            walk(3, "2026-11-16", 22),
+        ]
+    )
+    today = date(2026, 12, 2)
+    goal_id = db.add_goal("walk", 2026, "distance", 20000.0, None, "week")
+    progress = lambda: stats.period_goal_progress(  # noqa: E731
+        db, next(g for g in db.goals() if g["id"] == goal_id), today
+    )
+    assert progress()["target"] == 20000 and progress()["history"][-1]["hit"] is False
+
+    # 15 km from this week on: last weeks keep 20 km, this one is done
+    db.change_goal(goal_id, "2026-11-30", False, {"mode": "fixed", "target": 15000.0})
+    g = progress()
+    assert g["target"] == 15000 and g["state"] == "done" and g["rule"]["start"] == "2026-11-30"
+    assert [h["target"] for h in g["history"][-2:]] == [20000, 20000]
+    assert [h["hit"] for h in g["history"][-2:]] == [True, False]
+
+    # 25 km from next week: shown as upcoming, this week unchanged
+    later = db.change_goal(goal_id, "2026-12-07", False, {"mode": "fixed", "target": 25000.0})
+    g = progress()
+    assert g["target"] == 15000 and g["upcoming"]["target"] == 25000 and g["upcoming"]["id"] == later
+    assert stats.period_goal_progress(db, db.goals()[0], date(2026, 12, 8))["target"] == 25000
+
+    # this week only: 12 km, usually 15; a change from this week on replaces both
+    db.change_goal(goal_id, "2026-11-30", True, {"mode": "fixed", "target": 12000.0})
+    g = progress()
+    assert g["target"] == 12000 and g["usual"] == 15000 and g["only"]["target"] == 12000
+    assert stats.period_goal_progress(db, db.goals()[0], date(2026, 12, 8))["target"] == 25000
+    db.change_goal(goal_id, "2026-11-30", False, {"mode": "fixed", "target": 17000.0})
+    g = progress()
+    assert g["target"] == 17000 and g["only"] is None and g["upcoming"] is None and g["state"] == "on_track"
+
+    # taking back a change for this week brings back the first target; the first one stays
+    assert db.undo_goal_change(goal_id, g["rule"]["id"], "2026-11-30")
+    assert progress()["target"] == 20000
+    first = db.goals()[0]["changes"][0]["id"]
+    assert not db.undo_goal_change(goal_id, first, "2026-11-30")
+    db.delete_goal(goal_id)
+    with db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM goal_changes").fetchone()[0] == 0
+
+
+def test_auto_period_goal_follows_the_periods_before(tmp_path):
+    db = Database(tmp_path / "t.db")
+    walk = lambda i, day, km: _run(i, day, km * 1000, km * 720, sport="Walk")  # noqa: E731
+    db.upsert_activities(
+        [
+            walk(1, "2026-11-23", 20),  # the 4 weeks before 30 November: 20, 18, 0, 22 → mean 15
+            walk(2, "2026-11-16", 18),
+            walk(3, "2026-11-02", 22),
+            walk(4, "2026-11-30", 5),
+        ]
+    )
+    rule = {"mode": "auto", "increase": 10.0, "min_target": 5000.0, "max_target": None}
+    goal_id = db.add_goal("walk", 2026, "distance", None, None, "week", rule)
+    goal = db.goals()[0]
+    g = stats.period_goal_progress(db, goal, date(2026, 12, 2))
+    assert g["auto_base"] == 15000 and g["target"] == 16500  # 15 km + 10 %, by 0.5 km
+    assert g["rule"]["mode"] == "auto" and g["auto_periods"] == 4
+    week_23 = g["history"][-1]  # 18, 0, 22, 0 before it → 10 km + 10 % = 11 km: hit with 20
+    assert week_23["target"] == 11000 and week_23["hit"]
+    assert g["history"][0]["target"] == 5000  # nothing before: the minimum
+    capped = {**goal, "changes": [{**goal["changes"][0], "max_target": 12000.0}]}
+    assert stats.period_goal_progress(db, capped, date(2026, 12, 2))["target"] == 12000
+    # one week with a fixed target, then auto again
+    db.change_goal(goal_id, "2026-11-30", True, {"mode": "fixed", "target": 8000.0})
+    g = stats.period_goal_progress(db, db.goals()[0], date(2026, 12, 2))
+    assert g["target"] == 8000 and g["usual"] == 16500
+
+
+def test_upgrade_keeps_weekly_goal_targets(tmp_path):
+    path = tmp_path / "old.db"
+    db = Database(path)
+    goal_id = db.add_goal("run", 2026, "distance", 20000.0, None, "week")
+    year_id = db.add_goal("run", 2026, "distance", 1e6, None)
+    with db.connect() as conn:  # as before schema 9
+        conn.execute("DROP TABLE goal_changes")
+        conn.execute("PRAGMA user_version = 8")
+    goals = {g["id"]: g for g in Database(path).goals()}
+    assert [(c["mode"], c["target"], c["start"]) for c in goals[goal_id]["changes"]] == [
+        ("fixed", 20000.0, None)
+    ]
+    assert "changes" not in goals[year_id]
 
 
 def test_weight_trend_and_changes(tmp_path):

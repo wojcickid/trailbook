@@ -458,7 +458,28 @@ def create_app(
         metric: str = "distance"
         target: float | None = Field(default=None, gt=0, lt=1e9)  # metres or seconds
         beat_year: int | None = None
-        period: str = "year"  # or every "month" / "week": then a fixed target only
+        period: str = "year"  # or every "month" / "week": then no beat_year, and a mode
+        mode: str = "fixed"  # weekly / monthly: "fixed" (target) or "auto" (increase, min_target, max_target)
+        increase: float | None = Field(default=None, ge=0, le=100)  # % over the mean of the periods before
+        min_target: float | None = Field(default=None, gt=0, lt=1e9)
+        max_target: float | None = Field(default=None, gt=0, lt=1e9)
+
+    def goal_rule(body: Any) -> dict[str, Any]:
+        """The rule of a weekly or monthly goal, checked: a fixed target, or auto within limits."""
+        if body.mode == "fixed":
+            if body.target is None:
+                raise HTTPException(422, {"code": "target"})
+            return {"mode": "fixed", "target": body.target}
+        if body.mode != "auto" or body.min_target is None:
+            raise HTTPException(422, {"code": "auto"})
+        if body.max_target is not None and body.max_target < body.min_target:
+            raise HTTPException(422, {"code": "auto"})
+        return {
+            "mode": "auto",
+            "increase": 10.0 if body.increase is None else body.increase,
+            "min_target": body.min_target,
+            "max_target": body.max_target,
+        }
 
     @app.get("/api/goals")
     def get_goals() -> dict[str, Any]:
@@ -468,8 +489,10 @@ def create_app(
 
     @app.post("/api/goals")
     def add_goal(body: GoalIn) -> dict[str, Any]:
-        """A yearly goal: a fixed target, or "beat year X" (the target is that year's total); or a fixed
-        target for every week (Monday–Sunday) or calendar month."""
+        """A yearly goal: a fixed target, or "beat year X" (the target is that year's total); or a target
+        for every week (Monday–Sunday) or calendar month: fixed (it can be changed later, from a period
+        on or for one period only), or auto: the mean of the 4 weeks / 3 months before plus ``increase``
+        per cent, rounded, within ``min_target`` and ``max_target``."""
         if (
             body.sport_group not in sports.NAMES
             or body.metric not in stats.GOAL_METRICS
@@ -477,10 +500,11 @@ def create_app(
         ):
             raise HTTPException(422, {"code": "invalid"})
         if body.period != "year":
-            if body.target is None or body.beat_year is not None:
+            if body.beat_year is not None:
                 raise HTTPException(422, {"code": "target"})
+            rule = goal_rule(body)
             goal_id = db.add_goal(
-                body.sport_group, date.today().year, body.metric, body.target, None, body.period
+                body.sport_group, date.today().year, body.metric, rule.get("target"), None, body.period, rule
             )
             return {"id": goal_id}
         if not 2000 <= body.year <= date.today().year + 1:
@@ -493,6 +517,44 @@ def create_app(
                 raise HTTPException(422, {"code": "beat_year"})
         goal_id = db.add_goal(body.sport_group, body.year, body.metric, body.target, body.beat_year)
         return {"id": goal_id}
+
+    class GoalChangeIn(BaseModel):
+        when: str = "now"  # "now": from this period on, "next": from the next one, "only": this one only
+        mode: str = "fixed"
+        target: float | None = Field(default=None, gt=0, lt=1e9)
+        increase: float | None = Field(default=None, ge=0, le=100)
+        min_target: float | None = Field(default=None, gt=0, lt=1e9)
+        max_target: float | None = Field(default=None, gt=0, lt=1e9)
+
+    def period_of(goal_id: int) -> str:
+        goal = next((g for g in db.goals() if g["id"] == goal_id and g["period"] != "year"), None)
+        if not goal:
+            raise HTTPException(404, "no such weekly or monthly goal")
+        return goal["period"]
+
+    @app.post("/api/goals/{goal_id}/changes")
+    def change_goal(goal_id: int, body: GoalChangeIn) -> dict[str, Any]:
+        """Changes what a weekly or monthly goal asks for: from this period on (``when`` "now"), from the
+        next one ("next") or for this period only ("only", a fixed target). Finished periods keep the
+        target they had."""
+        period = period_of(goal_id)
+        if body.when not in ("now", "next", "only") or (body.when == "only" and body.mode != "fixed"):
+            raise HTTPException(422, {"code": "when"})
+        rule = goal_rule(body)
+        start = stats.period_start(period, date.today())
+        if body.when == "next":
+            start = stats.period_after(period, start)
+        change_id = db.change_goal(goal_id, start.isoformat(), body.when == "only", rule)
+        return {"id": change_id}
+
+    @app.delete("/api/goals/{goal_id}/changes/{change_id}")
+    def undo_goal_change(goal_id: int, change_id: int) -> dict[str, bool]:
+        """Takes back a change for this period or a later one; finished periods stay as they were."""
+        period = period_of(goal_id)
+        since = stats.period_start(period, date.today()).isoformat()
+        if not db.undo_goal_change(goal_id, change_id, since):
+            raise HTTPException(404, "no such change")
+        return {"ok": True}
 
     class GoalPatch(BaseModel):
         dashboard: bool

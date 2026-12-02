@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 ACTIVITY_COLUMNS = (
     "id",
@@ -163,6 +163,28 @@ class Database:
                     CREATE INDEX IF NOT EXISTS idx_weights_date ON weights(date);
                     """
                 )
+            if version < 9:
+                # what a weekly or monthly goal asks for, and since when: the rule set with the goal (no
+                # start), changes from a period on, and a different target for one period only
+                conn.executescript(
+                    """
+                    CREATE TABLE IF NOT EXISTS goal_changes (
+                        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                        goal_id    INTEGER NOT NULL,
+                        start      TEXT,              -- first day of the period it applies from; NULL: always
+                        only       INTEGER NOT NULL DEFAULT 0,  -- 1: that one period only
+                        mode       TEXT NOT NULL DEFAULT 'fixed',  -- fixed, or auto (from the periods before)
+                        target     REAL,              -- fixed
+                        increase   REAL,              -- auto: % over the mean of the periods before
+                        min_target REAL,              -- auto: never below
+                        max_target REAL               -- auto: never above (NULL: no limit)
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_goal_changes_goal ON goal_changes(goal_id);
+                    INSERT INTO goal_changes (goal_id, mode, target)
+                        SELECT id, 'fixed', target FROM goals
+                        WHERE period != 'year' AND id NOT IN (SELECT goal_id FROM goal_changes);
+                    """
+                )
             conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
     # --- settings -----------------------------------------------------------------------------
@@ -311,15 +333,25 @@ class Database:
 
     # --- goals --------------------------------------------------------------------------------
 
+    GOAL_RULE = ("mode", "target", "increase", "min_target", "max_target")
+
     def goals(self) -> list[dict[str, Any]]:
+        """All goals; weekly and monthly ones with their ``changes`` (the first one without a start)."""
         with self.connect() as conn:
-            return [
+            goals = [
                 dict(r)
                 for r in conn.execute(
                     "SELECT * FROM goals ORDER BY "
                     "CASE period WHEN 'week' THEN 0 WHEN 'month' THEN 1 ELSE 2 END, year DESC, id"
                 )
             ]
+            changes: dict[int, list[dict[str, Any]]] = {}
+            for r in conn.execute("SELECT * FROM goal_changes ORDER BY start IS NOT NULL, start, id"):
+                changes.setdefault(r["goal_id"], []).append(dict(r))
+        for g in goals:
+            if g["period"] != "year":
+                g["changes"] = changes.get(g["id"], [])
+        return goals
 
     def add_goal(
         self,
@@ -329,14 +361,53 @@ class Database:
         target: float | None,
         beat_year: int | None,
         period: str = "year",
+        rule: dict[str, Any] | None = None,
     ) -> int:
+        """A goal; a weekly or monthly one with its ``rule`` (mode, target or increase/min/max)."""
         with self.connect() as conn:
             cur = conn.execute(
                 "INSERT INTO goals (sport_group, year, metric, target, beat_year, period) "
                 "VALUES (?, ?, ?, ?, ?, ?)",
                 (sport_group, year, metric, target, beat_year, period),
             )
+            if period != "year":
+                rule = rule or {"mode": "fixed", "target": target}
+                conn.execute(
+                    "INSERT INTO goal_changes (goal_id, mode, target, increase, min_target, max_target) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    (cur.lastrowid, *(rule.get(c) for c in self.GOAL_RULE)),
+                )
             return cur.lastrowid
+
+    def change_goal(self, goal_id: int, start: str, only: bool, rule: dict[str, Any]) -> int | None:
+        """A weekly or monthly goal asks for ``rule`` from the period starting on ``start`` (only then,
+        with ``only``). A change from a period on replaces whatever was set for it and after it."""
+        with self.connect() as conn:
+            if not conn.execute(
+                "SELECT 1 FROM goals WHERE id = ? AND period != 'year'", (goal_id,)
+            ).fetchone():
+                return None
+            if only:
+                conn.execute(
+                    "DELETE FROM goal_changes WHERE goal_id = ? AND only = 1 AND start = ?", (goal_id, start)
+                )
+            else:
+                conn.execute("DELETE FROM goal_changes WHERE goal_id = ? AND start >= ?", (goal_id, start))
+            cur = conn.execute(
+                "INSERT INTO goal_changes (goal_id, start, only, mode, target, increase, min_target, "
+                "max_target) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (goal_id, start, int(only), *(rule.get(c) for c in self.GOAL_RULE)),
+            )
+            return cur.lastrowid
+
+    def undo_goal_change(self, goal_id: int, change_id: int, since: str) -> bool:
+        """Takes back a change that applies from ``since`` or later (never the goal's first rule)."""
+        with self.connect() as conn:
+            cur = conn.execute(
+                "DELETE FROM goal_changes WHERE id = ? AND goal_id = ? AND start >= ?",
+                (change_id, goal_id, since),
+            )
+            return bool(cur.rowcount)
 
     def show_goal_on_dashboard(self, goal_id: int, show: bool) -> bool:
         with self.connect() as conn:
@@ -345,6 +416,7 @@ class Database:
 
     def delete_goal(self, goal_id: int) -> None:
         with self.connect() as conn:
+            conn.execute("DELETE FROM goal_changes WHERE goal_id = ?", (goal_id,))
             conn.execute("DELETE FROM goals WHERE id = ?", (goal_id,))
 
     # --- training plan ------------------------------------------------------------------------
@@ -519,6 +591,7 @@ class Database:
             conn.execute("DELETE FROM weights")
             conn.execute("DELETE FROM activities")
             conn.execute("DELETE FROM races")
+            conn.execute("DELETE FROM goal_changes")
             conn.execute("DELETE FROM goals")
             conn.execute("DELETE FROM plan_workouts")
             conn.execute("DELETE FROM garmin_templates")

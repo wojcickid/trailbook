@@ -992,36 +992,65 @@ def goal_progress(db: Database, goal: dict[str, Any], today: date | None = None)
     }
 
 
-# --- weekly and monthly goals: the same target every week (Monday–Sunday) or calendar month ----------
+# --- weekly and monthly goals: a target every week (Monday–Sunday) or calendar month -----------------
+# The target is fixed (and can change from a period on, or for one period only) or auto: the mean of the
+# periods before plus a few per cent, within limits, set when the period starts.
 
 GOAL_PERIODS = ("year", "month", "week")
+GOAL_MODES = ("fixed", "auto")
 PERIOD_HISTORY = {"week": 8, "month": 6}  # finished periods shown next to the current one
+AUTO_BASE = {"week": 4, "month": 3}  # an auto target follows the mean of this many periods before
+AUTO_STEP = {"distance": 500.0, "time": 900.0, "elevation": 50.0}  # auto targets rounded to these
+AUTO_STEP_SWIM = 100.0
 
 
-def _period_start(period: str, day: date) -> date:
+def period_start(period: str, day: date) -> date:
     return day - timedelta(days=day.weekday()) if period == "week" else day.replace(day=1)
 
 
-def _period_after(period: str, start: date) -> date:
+def period_after(period: str, start: date) -> date:
     if period == "week":
         return start + timedelta(days=7)
     return date(start.year + start.month // 12, start.month % 12 + 1, 1)
 
 
-def _period_before(period: str, start: date) -> date:
-    return _period_start(period, start - timedelta(days=1))
+def period_before(period: str, start: date) -> date:
+    return period_start(period, start - timedelta(days=1))
+
+
+def _goal_rules(goal: dict[str, Any], start: str) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """The rule of a period goal for the period from ``start``: the one in force from a period on, and
+    the one for that period only, if any."""
+    changes = goal.get("changes") or [
+        {"id": None, "start": None, "only": 0, "mode": "fixed", "target": goal["target"]}
+    ]
+    base = changes[0]
+    for c in changes:  # the first without a start, then by start
+        if not c["only"] and (c["start"] is None or c["start"] <= start):
+            base = c
+    only = next((c for c in changes if c["only"] and c["start"] == start), None)
+    return base, only
+
+
+def _rule(c: dict[str, Any]) -> dict[str, Any]:
+    keys = ("id", "start", "only", "mode", "target", "increase", "min_target", "max_target")
+    return {k: c.get(k) for k in keys}
 
 
 def period_goal_progress(db: Database, goal: dict[str, Any], today: date | None = None) -> dict[str, Any]:
     """Where a weekly or monthly goal stands: done in the current period against an even plan, what is
-    needed per day for the rest of it, and the finished periods before it (hit or not, the streak)."""
+    needed per day for the rest of it, and the finished periods before it (each against the target it
+    had, hit or not, the streak)."""
     today = today or date.today()
-    period, group, metric, target = goal["period"], goal["sport_group"], goal["metric"], goal["target"]
-    start = _period_start(period, today)
-    end = _period_after(period, start)
+    period, group, metric = goal["period"], goal["sport_group"], goal["metric"]
+    start = period_start(period, today)
+    end = period_after(period, start)
     starts = [start]
     for _ in range(PERIOD_HISTORY[period]):
-        starts.insert(0, _period_before(period, starts[0]))
+        starts.insert(0, period_before(period, starts[0]))
+    first = starts[0]
+    for _ in range(AUTO_BASE[period]):  # what the auto target of the oldest one shown follows
+        first = period_before(period, first)
 
     where, params = sports.sql_filter(group)
     per_day: dict[str, float] = {}
@@ -1029,17 +1058,39 @@ def period_goal_progress(db: Database, goal: dict[str, Any], today: date | None 
         for day_iso, value in conn.execute(
             f"SELECT substr(start_date_local, 1, 10), SUM({GOAL_METRICS[metric]}) FROM activities "
             f"WHERE {where} AND start_date_local >= ? AND start_date_local < ? GROUP BY 1",
-            (*params, starts[0].isoformat(), end.isoformat()),
+            (*params, first.isoformat(), end.isoformat()),
         ):
             per_day[day_iso] = value or 0.0
 
     def total(a: date, b: date) -> float:
         return round(sum(v for d, v in per_day.items() if a.isoformat() <= d < b.isoformat()), 1)
 
-    history = [
-        {"start": s.isoformat(), "done": (d := total(s, _period_after(period, s))), "hit": d >= target}
-        for s in starts[:-1]
-    ]
+    step = AUTO_STEP_SWIM if metric == "distance" and group == "swim" else AUTO_STEP[metric]
+
+    def auto_base(s: date) -> float:
+        before, sums = s, []
+        for _ in range(AUTO_BASE[period]):
+            before = period_before(period, before)
+            sums.append(total(before, period_after(period, before)))
+        return sum(sums) / len(sums)
+
+    def target_of(s: date, with_only: bool = True) -> float:
+        base, only = _goal_rules(goal, s.isoformat())
+        rule = (only if with_only else None) or base
+        if rule["mode"] != "auto":
+            return rule["target"] or 0.0
+        value = round(auto_base(s) * (1 + (rule["increase"] or 0) / 100) / step) * step
+        if rule["max_target"]:
+            value = min(value, rule["max_target"])
+        return max(value, rule["min_target"] or step)
+
+    history = []
+    for s in starts[:-1]:
+        d, tgt = total(s, period_after(period, s)), target_of(s)
+        history.append({"start": s.isoformat(), "done": d, "target": tgt, "hit": d >= tgt})
+    base, only = _goal_rules(goal, start.isoformat())
+    target = target_of(start)
+    usual = target_of(start, with_only=False) if only else None  # without the change for this period
     days = (end - start).days
     day = (today - start).days  # index of today within the period
     done = total(start, end)
@@ -1058,10 +1109,24 @@ def period_goal_progress(db: Database, goal: dict[str, Any], today: date | None 
         if not h["hit"]:
             break
         streak += 1
+    upcoming = [
+        _rule(c)
+        for c in goal.get("changes", [])
+        if not c["only"] and c["start"] and c["start"] > start.isoformat()
+    ]
+    result = {k: v for k, v in goal.items() if k != "changes"}
     return {
-        **goal,
+        **result,
+        "target": target,
+        "rule": _rule(base),
+        "only": _rule(only) if only else None,
+        "usual": usual,
+        "auto_base": auto_base(start) if base["mode"] == "auto" else None,
+        "auto_periods": AUTO_BASE[period],
+        "upcoming": upcoming[0] if upcoming else None,
         "start": start.isoformat(),
         "end": (end - timedelta(days=1)).isoformat(),
+        "next_start": end.isoformat(),
         "done": done,
         "day": day,
         "days": days,

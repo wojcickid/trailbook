@@ -55,7 +55,10 @@ Bez kont, bez chmury, bez śledzenia.
   - *Cele*: roczne cele dla sportu – dystans, czas albo przewyższenie, własna liczba albo „pobić rok X”.
     Postęp wobec liniowego planu na dziś i wobec roku do pobicia, potrzebne tempo na tydzień do końca roku,
     rata na bieżący tydzień i prognoza z mediany tygodni z ostatnich 8 tygodni (jeden długi start jej nie
-    zawyża); w planie, na styk albo cel odjeżdża. Widoczne też na pulpicie.
+    zawyża); w planie, na styk albo cel odjeżdża. Widoczne też na pulpicie. Do tego cele na każdy tydzień
+    albo miesiąc: stała liczba, którą zmienisz od tego lub następnego okresu albo tylko na jeden (minione
+    okresy zachowują swój cel), albo cel automatyczny – średnia z poprzednich tygodni lub miesięcy plus
+    kilka procent, w podanych granicach.
 - **Dwa układy**: na telefonie jedna kolumna i zakładki na dole, na komputerze menu z boku i siatka.
 - **Polski i angielski**, jednostki metryczne i imperialne, tryb jasny i ciemny oraz jedenaście motywów
   kolorystycznych, w tym pięć pastelowych (łatwo odróżnić dwie instancje w jednym domu).

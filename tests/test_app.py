@@ -361,6 +361,27 @@ def test_goals_endpoints(client):
     week, month, year = client.get("/api/goals").json()["goals"]
     assert (week["period"], month["period"], year["period"]) == ("week", "month", "year")
     assert week["year"] == this_year and len(week["history"]) == 8 and "streak" in month
+    assert week["rule"]["mode"] == "fixed" and week["target"] == 20000
+    # auto: limits are needed and must make sense
+    auto = {"period": "week", "mode": "auto"}
+    assert post(**auto).json()["detail"]["code"] == "auto"
+    assert post(**auto, min_target=10000, max_target=5000).json()["detail"]["code"] == "auto"
+    assert post(**auto, min_target=5000, increase=150).status_code == 422
+    assert post(**auto, min_target=5000).status_code == 200
+    assert client.get("/api/goals").json()["goals"][1]["rule"]["increase"] == 10
+    # changes: this week only, from the next week, taken back; not for yearly goals
+    change = lambda gid, **f: client.post(f"/api/goals/{gid}/changes", json=f)  # noqa: E731
+    assert change(week["id"], when="only", target=15000).status_code == 200
+    w = client.get("/api/goals").json()["goals"][0]
+    assert w["target"] == 15000 and w["usual"] == 20000
+    nxt = change(week["id"], when="next", mode="auto", min_target=10000).json()["id"]
+    assert client.get("/api/goals").json()["goals"][0]["upcoming"]["id"] == nxt
+    assert change(week["id"], when="only", mode="auto", min_target=1).json()["detail"]["code"] == "when"
+    assert change(week["id"], when="later", target=1).json()["detail"]["code"] == "when"
+    assert change(year["id"], target=1).status_code == 404
+    assert client.delete(f"/api/goals/{week['id']}/changes/{nxt}").status_code == 200
+    assert client.delete(f"/api/goals/{week['id']}/changes/{nxt}").status_code == 404
+    assert client.get("/api/goals").json()["goals"][0]["upcoming"] is None
     client.post("/api/reset")
     assert client.get("/api/goals").json()["goals"] == []
 
