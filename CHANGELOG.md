@@ -6,6 +6,23 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-02
+
+### Added
+- Weekly and monthly goals in two variants, picked when the goal is set:
+  - **Fixed** – one number that can be changed with “Change goal”: from this week (month) on, from the
+    next one, or for this one only (“usually 20 km”, with a way back). A change for the next period is
+    shown until it starts and can be cancelled.
+  - **Automatic** – the average of the 4 weeks (3 months) before plus a percentage (10% by default),
+    rounded and kept between a minimum and an optional maximum; set when the period starts.
+  Finished periods are judged against the target they had, so changing a goal no longer rewrites its
+  history or streak; the chart shows each period's target. API: `mode`, `increase`, `min_target`,
+  `max_target` in `POST /api/goals`, `POST /api/goals/{id}/changes`,
+  `DELETE /api/goals/{id}/changes/{change_id}`; each weekly / monthly goal gets `rule`, `only`, `usual`,
+  `upcoming`, `auto_base` and a `target` per finished period.
+- Database schema version 9: a `goal_changes` table; existing weekly and monthly goals keep their target
+  (upgraded automatically on start).
+
 ## [0.25.0] - 2026-11-29
 
 ### Added
