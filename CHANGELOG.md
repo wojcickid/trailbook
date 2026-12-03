@@ -6,6 +6,24 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-03
+
+### Added
+- Year recap to share (Year in numbers → “Year recap to share”, `#recap/<year>/<sports>`), for any year
+  with activities and only the sports picked to show off (the year's main one to start with; e.g.
+  running alone, or running and cycling), drawn in the browser as 1080×1920 PNG images in the theme's
+  colour:
+  - a **story**: one image with the year, a map of the routes, the distance against the year before,
+    time, activities and elevation, the months and one highlight (a goal reached, a personal best, a
+    race, the longest activity or the longest streak – automatic or picked);
+  - a **reel**: up to 11 images – intro, distance, time, elevation, sports, rhythm of the year,
+    consistency (every day of the year), highlights, goals, routes and a closing story – each can be
+    left out; downloaded as a ZIP or, on a phone, shared straight to Instagram and other apps.
+  The map has no tiles underneath and leaves out the first and last 300 m of every route and far trips.
+  API: `GET /api/recap/{year}?group=run,ride` (one group, several or `all`).
+- Database schema version 10: the day a goal was set (`created`), so a weekly or monthly goal counts in
+  a recap from then on.
+
 ## [0.26.0] - 2026-12-02
 
 ### Added
