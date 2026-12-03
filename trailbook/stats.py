@@ -3,7 +3,7 @@
 from datetime import date, timedelta
 from typing import Any
 
-from . import details, sports, tracks
+from . import courses, details, sports, tracks
 from .db import Database
 
 
@@ -455,7 +455,7 @@ def records(db: Database, today: date | None = None, top: int = 5) -> list[dict[
 
 def heatmap(db: Database, group: str = sports.ALL, year: int | None = None) -> dict[str, Any]:
     """Encoded routes for the map, filtered by sport group and year, with the choices that have routes."""
-    where, params = sports.sql_filter(group if group in sports.NAMES else sports.ALL)
+    where, params = sports.sql_filter(sports.selection(group) or sports.ALL)
     sql = (
         f"SELECT id, sport_type, summary_polyline FROM activities WHERE {where} "
         "AND summary_polyline IS NOT NULL AND summary_polyline != ''"
@@ -555,7 +555,7 @@ def year_review(
                 (start.isoformat(), (upto + timedelta(days=1)).isoformat()),  # a running year: up to today
             )
         ]
-        rows = [a for a in every if group == sports.ALL or a["group"] == group]
+        rows = [a for a in every if sports.includes(group, a["group"])]
         years = [
             int(r[0])
             for r in conn.execute(
@@ -575,7 +575,7 @@ def year_review(
     # within one group the sports card shows its sport types instead (run, trail run, …)
     by_sport = (
         {}
-        if group == sports.ALL
+        if group == sports.ALL or "," in group
         else {
             t: totals(items)
             for t in sorted({a["sport_type"] for a in rows})
@@ -616,7 +616,7 @@ def year_review(
     moving = [a for a in rows if a["distance"]]
     # best result of the year on each record distance, marked when it is also the all-time best
     year_records = []
-    for rec in records(db, today) if group in (sports.ALL, "run") else []:  # records are running ones
+    for rec in records(db, today) if sports.includes(group, "run") else []:  # records are running ones
         best_this_year = (
             rec["best"]
             if year is None
@@ -1037,7 +1037,9 @@ def _rule(c: dict[str, Any]) -> dict[str, Any]:
     return {k: c.get(k) for k in keys}
 
 
-def period_goal_progress(db: Database, goal: dict[str, Any], today: date | None = None) -> dict[str, Any]:
+def period_goal_progress(
+    db: Database, goal: dict[str, Any], today: date | None = None, history_periods: int | None = None
+) -> dict[str, Any]:
     """Where a weekly or monthly goal stands: done in the current period against an even plan, what is
     needed per day for the rest of it, and the finished periods before it (each against the target it
     had, hit or not, the streak)."""
@@ -1046,7 +1048,7 @@ def period_goal_progress(db: Database, goal: dict[str, Any], today: date | None 
     start = period_start(period, today)
     end = period_after(period, start)
     starts = [start]
-    for _ in range(PERIOD_HISTORY[period]):
+    for _ in range(PERIOD_HISTORY[period] if history_periods is None else history_periods):
         starts.insert(0, period_before(period, starts[0]))
     first = starts[0]
     for _ in range(AUTO_BASE[period]):  # what the auto target of the oldest one shown follows
@@ -1150,6 +1152,105 @@ def goals(db: Database, today: date | None = None) -> dict[str, Any]:
             for g in db.goals()
         ],
         "year_totals": year_totals(db),
+    }
+
+
+# --- year recap: what a year's story and reel images show ---------------------------------------------
+
+
+def recap(db: Database, year: int, group: str = sports.ALL, today: date | None = None) -> dict[str, Any]:
+    """One year for the images to share: the year in numbers, the previous year's totals (up to the same
+    day while the year runs), its goals, races, repeated routes and the routes for the map."""
+    today = today or date.today()
+    review = year_review(db, year, today, group)
+    last_day = min(date(year, 12, 31), today)
+
+    yearly, periodic = [], []
+    for g in db.goals():
+        if (
+            g["sport_group"] == sports.ALL
+            and group != sports.ALL
+            or not sports.includes(group, g["sport_group"])
+        ):
+            continue
+        if g["period"] == "year":
+            if g["year"] == year:
+                p = goal_progress(db, g, last_day)
+                yearly.append(
+                    {k: p[k] for k in ("sport_group", "metric", "target", "beat_year", "done", "state")}
+                )
+            continue
+        since = max(
+            date(year, 1, 1), date.fromisoformat(g["created"]) if g.get("created") else date(year, 1, 1)
+        )
+        if since > last_day:
+            continue
+        start = period_start(g["period"], since)
+        count, s = 0, period_start(g["period"], last_day)
+        while s > start:
+            s, count = period_before(g["period"], s), count + 1
+        p = period_goal_progress(db, g, last_day, count)
+        periods = [h for h in p["history"] if h["start"] >= start.isoformat()]
+        if not review["running"] or p["state"] == "done":  # the current period counts once it is over or hit
+            periods.append(
+                {"start": p["start"], "done": p["done"], "target": p["target"], "hit": p["state"] == "done"}
+            )
+        if periods:
+            periodic.append(
+                {
+                    "sport_group": g["sport_group"],
+                    "metric": g["metric"],
+                    "period": g["period"],
+                    "hits": sum(h["hit"] for h in periods),
+                    "count": len(periods),
+                }
+            )
+
+    race_list = []
+    for r in races(db, today):
+        act = r["activity"]
+        if (
+            r["date"].startswith(f"{year}-")
+            and act
+            and sports.includes(group, sports.group_of(act["sport_type"]))
+        ):
+            race_list.append(
+                {
+                    "name": r["name"],
+                    "date": r["date"],
+                    "distance": r["distance"] or act["distance"],
+                    "moving_time": act["moving_time"],
+                    "elapsed_time": act["elapsed_time"],
+                }
+            )
+    race_list.sort(key=lambda r: r["date"])
+
+    where, params = sports.sql_filter(group)
+    with db.connect() as conn:
+        active = [
+            r[0]
+            for r in conn.execute(
+                f"SELECT DISTINCT substr(start_date_local, 1, 10) FROM activities WHERE {where} "
+                "AND start_date_local >= ? AND start_date_local < ? ORDER BY 1",
+                (*params, f"{year}-01-01", f"{year + 1}-01-01"),
+            )
+        ]
+    c = courses.courses(db, group, year)
+    favourite = c["courses"][0] if c["courses"] and c["courses"][0]["count"] > 1 else None
+    return {
+        **review,
+        "goals": yearly,
+        "period_goals": periodic,
+        "races": race_list,
+        "courses": {
+            "index": c["index"],
+            "repeated": c["repeated"],
+            "favourite": {k: favourite[k] for k in ("name", "group", "count", "distance", "polyline")}
+            if favourite
+            else None,
+        },
+        "active_dates": active,
+        "routes": [r["p"] for r in heatmap(db, group, year)["routes"]],
     }
 
 

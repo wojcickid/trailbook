@@ -195,13 +195,20 @@ function route(notice) {
     reviewYear = rest[0] === "all" ? "all" : /^\d{4}$/.test(rest[0] || "") ? +rest[0] : new Date().getFullYear();
     reviewGroup = [...GROUP_ORDER, "all"].includes(rest[1]) ? rest[1] : "all";
   }
-  document.querySelectorAll(".nav a").forEach((a) => a.classList.toggle("on", a.dataset.view === (["period", "year"].includes(view) ? "dashboard" : ["races", "form", "goals", "weight"].includes(view) ? "records" : view)));
+  if (view === "recap") {
+    // the previous year until the current one is nearly over: a recap is made at the turn of the year
+    const now = new Date();
+    recapYear = /^\d{4}$/.test(rest[0] || "") ? +rest[0] : now.getMonth() === 11 ? now.getFullYear() : now.getFullYear() - 1;
+    const picked = (rest[1] || "").split(",").filter((g) => [...GROUP_ORDER, "all"].includes(g));
+    recapGroup = picked.length ? (picked.includes("all") ? "all" : GROUP_ORDER.filter((g) => picked.includes(g)).join(",")) : null;
+  }
+  document.querySelectorAll(".nav a").forEach((a) => a.classList.toggle("on", a.dataset.view === (["period", "year", "recap"].includes(view) ? "dashboard" : ["races", "form", "goals", "weight"].includes(view) ? "records" : view)));
   toggleNavMore(false);
   $("#navMoreBtn").classList.toggle("on", !!$("#navMore a.on"));
   // Strava's API terms ask for the attribution where its API data is shown; an archive or Garmin needs none
   $("#poweredBy").hidden = status.mode !== "strava";
   renderBanner(notice);
-  ({ dashboard: renderDashboard, activities: renderActivities, settings: renderSettings, period: renderPeriod, records: renderRecords, map: renderMap, courses: renderCourses, year: renderYear,
+  ({ dashboard: renderDashboard, activities: renderActivities, settings: renderSettings, period: renderPeriod, records: renderRecords, map: renderMap, courses: renderCourses, year: renderYear, recap: renderRecap,
     races: () => renderRaces(/^\d+$/.test(rest[0] || "") ? +rest[0] : null), form: renderForm, goals: renderGoals, weight: renderWeight, plan: renderPlan }[view] || renderDashboard)();
 }
 window.addEventListener("hashchange", () => route());
@@ -1524,6 +1531,7 @@ async function renderYear() {
     </div>
     ${periodChips}
     ${groupChips(y.groups, y.group)}
+    ${!all && T.count ? `<a class="recap-link" href="#recap/${y.year}${y.group !== "all" ? `/${y.group}` : ""}">📸 ${esc(t("recap.link"))}</a>` : ""}
     ${!T.count ? `<div class="card muted">${esc(t("year.empty", { year: y.year }))}</div>` : `
     <div class="grid">
       <div class="kpis six">
@@ -1589,6 +1597,575 @@ async function renderYear() {
     const box = $("#ycal");
     if (box) { box.innerHTML = calendarSvg(cal, `${y.year}-01-01`, `${y.year}-12-31`, box.clientWidth); bindCalendar(box, y.group); }
   }
+}
+
+// ---------- year recap: a story and a reel (a series of images) of 1080×1920 to share ----------
+
+const RW = 1080, RH = 1920, RX = 80; // image size, side margin
+const RF = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+const RECAP_SLIDES = ["intro", "distance", "time", "elevation", "sports", "rhythm", "consistency", "highlights", "goals", "routes", "outro"];
+const RECAP_HIGHLIGHTS = ["auto", "goal", "pb", "race", "longest", "streak"];
+let recapYear = null, recapGroup = null, recapHighlight = "auto", recapMap = true; // group: "run", "run,ride", "all"; null: the main one
+const recapMembers = (group) => (group === "all" ? [] : group.split(","));
+const recapOff = new Set(); // slides left out of the reel
+
+// colours: the theme's accent hue on a dark background, so the images look the same in light and dark mode
+function hexToHsl(hex) {
+  const m = hex.replace("#", "").match(/^([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
+  if (!m) return [155, 60, 30];
+  const [r, g, b] = m.slice(1).map((x) => parseInt(x, 16) / 255);
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2, d = max - min;
+  if (!d) return [0, 0, Math.round(l * 100)];
+  const s = d / (1 - Math.abs(2 * l - 1));
+  const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [Math.round((h * 60 + 360) % 360), Math.round(s * 100), Math.round(l * 100)];
+}
+function recapPalette() {
+  const [h, s] = hexToHsl(getComputedStyle(document.documentElement).getPropertyValue("--accent").trim());
+  const hs = (sat, l, a = 1) => `hsla(${h}, ${sat}%, ${l}%, ${a})`;
+  return {
+    bg1: hs(Math.min(s, 40), 7), bg2: hs(Math.min(s, 45), 16), glow: hs(Math.max(s, 50), 55, 0.22), glow0: hs(Math.max(s, 50), 55, 0),
+    accent: hs(Math.max(s, 55), 64), route: hs(Math.max(s, 55), 66, 0.32),
+    text: "#ffffff", muted: "rgba(255,255,255,.64)", dim: "rgba(255,255,255,.3)", faint: "rgba(255,255,255,.1)",
+  };
+}
+
+// drawing helpers: text shrunk to fit its width, text over several lines, rounded boxes
+function rText(ctx, s, x, y, size, { weight = 400, color = "#fff", align = "left", max = RW - 2 * RX } = {}) {
+  let px = size;
+  ctx.textAlign = align;
+  ctx.textBaseline = "alphabetic";
+  ctx.font = `${weight} ${px}px ${RF}`;
+  while (ctx.measureText(s).width > max && px > 14) ctx.font = `${weight} ${(px -= 2)}px ${RF}`;
+  ctx.fillStyle = color;
+  ctx.fillText(s, x, y);
+  return ctx.measureText(s).width;
+}
+function rWrap(ctx, s, x, y, size, lineHeight, opts = {}) {
+  const max = opts.max || RW - 2 * RX;
+  ctx.font = `${opts.weight || 400} ${size}px ${RF}`;
+  const lines = [];
+  let line = "";
+  for (const word of String(s).split(" ")) {
+    const next = line ? `${line} ${word}` : word;
+    if (ctx.measureText(next).width > max && line) { lines.push(line); line = word; } else line = next;
+  }
+  if (line) lines.push(line);
+  lines.forEach((l, i) => rText(ctx, l, x, y + i * lineHeight, size, opts));
+  return y + lines.length * lineHeight;
+}
+function rBox(ctx, x, y, w, h, r, fill) {
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, r);
+  ctx.fillStyle = fill;
+  ctx.fill();
+}
+
+// values in the image: whole kilometres (metres for swimming), hours, metres of elevation
+const rDist = (m, r) => distanceOf(m, r.group === "swim" ? "swim" : "run", m >= 100000 ? 0 : 1);
+const rHours = (s) => `${nf(s / 3600, s >= 36000 ? 0 : 1)} h`;
+const rPct = (cur, prev) => {
+  const pct = Math.round(((cur - prev) / prev) * 100);
+  return `${pct >= 0 ? "+" : "−"}${Math.abs(pct)}%`;
+};
+const rVs = (r) => `${r.running ? "YTD " : ""}${t("cmp.vs")} ${r.year - 1}`;
+const instanceName = () => document.documentElement.dataset.name || "Trailbook";
+
+// the frame of every image: background, who and which year at the top, the program at the bottom
+function recapFrame(ctx, P, r, page) {
+  const bg = ctx.createLinearGradient(0, 0, RW * 0.5, RH);
+  bg.addColorStop(0, P.bg2);
+  bg.addColorStop(1, P.bg1);
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, RW, RH);
+  const glow = ctx.createRadialGradient(RW * 0.9, 240, 0, RW * 0.9, 240, 760);
+  glow.addColorStop(0, P.glow);
+  glow.addColorStop(1, P.glow0);
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, RW, RH);
+  const chosen = recapMembers(r.group);
+  const sports = chosen.length === 1 ? `${GROUP_ICON[chosen[0]]} ${t(`group.${chosen[0]}`)}` : chosen.map((g) => GROUP_ICON[g]).join(" ");
+  const who = [instanceName() !== "Trailbook" ? instanceName() : "", sports].filter(Boolean).join(" · ");
+  rText(ctx, who || t("recap.my_year"), RX, 200, 36, { weight: 600, color: P.muted, max: RW - 2 * RX - 160 });
+  if (page) rText(ctx, page, RW - RX, 200, 32, { weight: 600, color: P.dim, align: "right" });
+  const foot = `Trailbook${status?.mode === "strava" ? ` · ${t("powered")}` : ""}`;
+  rText(ctx, foot, RW / 2, RH - 120, 28, { weight: 600, color: P.dim, align: "center" });
+}
+// a slide's title: the year small, the subject big
+function recapTitle(ctx, P, r, title, y = 320) {
+  rText(ctx, `${r.year}${r.running ? ` · ${t("year.upto", { date: date(r.upto, { day: "numeric", month: "short" }) })}` : ""}`, RX, y, 40, { weight: 700, color: P.accent });
+  rText(ctx, title, RX, y + 100, 84, { weight: 800 });
+}
+
+// routes for the map: the first and last 300 m of every route are left out, as Strava's privacy zones
+// do, so the image does not point at home; far trips are left out so the usual area fills the picture
+const R_TRIM = 300;
+function recapLines(encoded) {
+  const metres = (a, b) => Math.hypot((b[1] - a[1]) * 111320 * Math.cos((a[0] * Math.PI) / 180), (b[0] - a[0]) * 111320);
+  const segments = [];
+  for (const text of encoded) {
+    const pts = decodePolyline(text);
+    if (pts.length < 2) continue;
+    const s = pts[0], e = pts[pts.length - 1];
+    let part = [];
+    for (const p of pts) {
+      if (metres(p, s) > R_TRIM && metres(p, e) > R_TRIM) part.push(p);
+      else { if (part.length > 1) segments.push(part); part = []; }
+    }
+    if (part.length > 1) segments.push(part);
+  }
+  if (!segments.length) return [];
+  const mid = (xs) => xs.sort((a, b) => a - b)[Math.floor(xs.length / 2)];
+  const centre = [mid(segments.map((l) => l[0][0])), mid(segments.map((l) => l[0][1]))];
+  return segments.filter((l) => metres(l[0], centre) < 40000);
+}
+function recapMapDraw(ctx, P, lines, x, y, w, h, color = P.route, width = 3) {
+  if (!lines.length) return false;
+  let minLat = Infinity, maxLat = -Infinity, minLon = Infinity, maxLon = -Infinity;
+  for (const l of lines) for (const [la, lo] of l) {
+    minLat = Math.min(minLat, la); maxLat = Math.max(maxLat, la); minLon = Math.min(minLon, lo); maxLon = Math.max(maxLon, lo);
+  }
+  const k = Math.cos((((minLat + maxLat) / 2) * Math.PI) / 180);
+  const spanX = Math.max((maxLon - minLon) * k, 1e-6), spanY = Math.max(maxLat - minLat, 1e-6);
+  const scale = Math.min(w / spanX, h / spanY) * 0.92;
+  const ox = x + (w - spanX * scale) / 2, oy = y + (h - spanY * scale) / 2;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, w, h);
+  ctx.clip();
+  ctx.globalCompositeOperation = "lighter";
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.lineJoin = ctx.lineCap = "round";
+  for (const l of lines) {
+    ctx.beginPath();
+    l.forEach(([la, lo], i) => ctx[i ? "lineTo" : "moveTo"](ox + (lo - minLon) * k * scale, oy + (maxLat - la) * scale));
+    ctx.stroke();
+  }
+  ctx.restore();
+  return true;
+}
+// bars of the 12 months (moving time), the most active one in the accent colour
+function recapMonths(ctx, P, r, x, y, w, h, labelSize = 28) {
+  const max = Math.max(1, ...r.months.map((m) => m.moving_time));
+  const best = r.months.reduce((b, m, i, all) => (m.moving_time > all[b].moving_time ? i : b), 0);
+  const slot = w / 12, bw = slot * 0.64;
+  r.months.forEach((m, i) => {
+    const bh = Math.max(m.moving_time ? 8 : 4, (m.moving_time / max) * h);
+    rBox(ctx, x + i * slot + (slot - bw) / 2, y + h - bh, bw, bh, Math.min(10, bw / 3), i === best && m.moving_time ? P.accent : m.moving_time ? P.dim : P.faint);
+    const lbl = new Date(2024, i, 1).toLocaleDateString(lang, { month: "narrow" });
+    rText(ctx, lbl, x + i * slot + slot / 2, y + h + labelSize + 14, labelSize, { color: P.muted, align: "center" });
+  });
+  return best;
+}
+function recapTile(ctx, P, x, y, w, value, label) {
+  rBox(ctx, x, y, w, 190, 28, P.faint);
+  rText(ctx, value, x + 30, y + 92, 60, { weight: 800, max: w - 60 });
+  rText(ctx, label, x + 30, y + 146, 30, { color: P.muted, max: w - 60 });
+}
+function recapBar(ctx, P, x, y, w, share, h = 22) {
+  rBox(ctx, x, y, w, h, h / 2, P.faint);
+  if (share > 0) rBox(ctx, x, y, Math.max(h, w * Math.min(1, share)), h, h / 2, P.accent);
+}
+
+// the one thing of the year the story shows besides the numbers
+function recapHighlights(r) {
+  const out = {};
+  const goal = r.goals.find((g) => g.state === "done");
+  if (goal) out.goal = { label: t("recap.hl_goal"), value: `🏁 ${goalValue(goal.done, goal)}`, sub: `${GROUP_ICON[goal.sport_group]} ${goal.beat_year ? t("goals.beat", { year: goal.beat_year }) : t("goals.fixed", { value: goalValue(goal.target, goal) })}` };
+  const pb = r.records.find((x) => x.personal_best);
+  if (pb) out.pb = { label: t("recap.hl_pb"), value: `${t(`rec.${pb.key}`)} · ${duration(pb.run.elapsed_time)}`, sub: `${pb.run.name} · ${date(pb.run.start_date_local, { day: "numeric", month: "long" })}` };
+  const race = r.races[r.races.length - 1];
+  if (race) out.race = { label: t("recap.hl_race"), value: race.name, sub: `${distanceOf(race.distance, "run")} · ${duration(race.elapsed_time)} · ${date(race.date, { day: "numeric", month: "long" })}` };
+  if (r.longest) out.longest = { label: t("year.longest"), value: distanceOf(r.longest.distance, r.longest.group), sub: `${icon(r.longest.sport_type)} ${r.longest.name} · ${date(r.longest.start_date_local, { day: "numeric", month: "long" })}` };
+  if (r.best_streak > 1) out.streak = { label: t("year.streak"), value: t("year.streak_days", { n: r.best_streak }), sub: t("recap.active_days", { n: r.active_days, of: r.days_in_period }) };
+  return out;
+}
+function recapPickHighlight(r) {
+  const all = recapHighlights(r);
+  if (recapHighlight !== "auto" && all[recapHighlight]) return all[recapHighlight];
+  return all.goal || all.pb || all.race || all.longest || all.streak || null;
+}
+
+// ---- the story: one image with the year at a glance ----
+function drawStory(ctx, P, r, outro = false) {
+  recapFrame(ctx, P, r);
+  rText(ctx, String(r.year), RX, 380, 180, { weight: 900, color: P.accent });
+  const groups = GROUP_ORDER.filter((g) => r.by_group[g]);
+  rText(ctx, groups.map((g) => GROUP_ICON[g]).join(" "), RW - RX, 360, 64, { align: "right", max: 420 });
+  if (r.running) rText(ctx, t("year.upto", { date: date(r.upto, { day: "numeric", month: "long" }) }), RX, 440, 34, { color: P.muted });
+  const lines = recapMap ? recapLines(r.routes) : [];
+  const mapped = recapMapDraw(ctx, P, lines, RX, 460, RW - 2 * RX, 360);
+  let y = mapped ? 960 : 700;
+  rText(ctx, rDist(r.total.distance, r), RX, y, 170, { weight: 900 });
+  const sub = [r.previous?.distance ? `${rPct(r.total.distance, r.previous.distance)} ${rVs(r)}` : "", r.group !== "swim" && r.earth >= 0.01 ? t("year.earth", { pct: nf(r.earth * 100, 0) }) : ""].filter(Boolean).join(" · ");
+  if (sub) rText(ctx, sub, RX, y + 70, 38, { color: P.muted });
+  y += 110;
+  const tw = (RW - 2 * RX - 2 * 30) / 3;
+  recapTile(ctx, P, RX, y, tw, rHours(r.total.moving_time), t("year.time"));
+  recapTile(ctx, P, RX + tw + 30, y, tw, String(r.total.count), t("year.activities"));
+  if (r.group !== "swim" && r.total.elevation_gain > 0) recapTile(ctx, P, RX + 2 * (tw + 30), y, tw, elevation(r.total.elevation_gain), t("year.elevation"));
+  else recapTile(ctx, P, RX + 2 * (tw + 30), y, tw, String(r.active_days), t("year.active_days"));
+  y += 240;
+  recapMonths(ctx, P, r, RX, y, RW - 2 * RX, mapped ? 120 : 240);
+  y += (mapped ? 120 : 240) + 80;
+  const hl = recapPickHighlight(r);
+  if (outro) {
+    rText(ctx, t("recap.see_you", { year: r.year + 1 }), RW / 2, y + 100, 64, { weight: 800, align: "center" });
+  } else if (hl) {
+    rBox(ctx, RX, y, RW - 2 * RX, 200, 28, P.faint);
+    rText(ctx, hl.label, RX + 36, y + 56, 30, { color: P.accent, weight: 700, max: RW - 2 * RX - 72 });
+    rText(ctx, hl.value, RX + 36, y + 120, 54, { weight: 800, max: RW - 2 * RX - 72 });
+    rText(ctx, hl.sub, RX + 36, y + 170, 30, { color: P.muted, max: RW - 2 * RX - 72 });
+  }
+}
+
+// ---- the reel: one subject per image ----
+const RECAP_DRAW = {
+  intro(ctx, P, r) {
+    rText(ctx, t("recap.my"), RX, 560, 90, { weight: 700, color: P.muted });
+    rText(ctx, String(r.year), RX, 800, 260, { weight: 900, color: P.accent });
+    rText(ctx, GROUP_ORDER.filter((g) => r.by_group[g]).map((g) => GROUP_ICON[g]).join("  "), RX, 980, 96);
+    rText(ctx, String(r.total.count), RX, 1250, 200, { weight: 900 });
+    rText(ctx, t("recap.activities", { n: r.total.count }), RX, 1330, 50, { color: P.muted });
+    rText(ctx, t("recap.active_days", { n: r.active_days, of: r.days_in_period }), RX, 1400, 40, { color: P.muted });
+    return true;
+  },
+  distance(ctx, P, r) {
+    recapTitle(ctx, P, r, t("year.distance"));
+    rText(ctx, rDist(r.total.distance, r), RX, 820, 190, { weight: 900 });
+    let y = 920;
+    if (r.previous?.distance) { rText(ctx, `${rPct(r.total.distance, r.previous.distance)} ${rVs(r)} (${rDist(r.previous.distance, r)})`, RX, y, 44, { color: P.accent, weight: 700 }); y += 70; }
+    const weeks = Math.max(1, r.days_in_period / 7);
+    rText(ctx, t("recap.per_week", { value: rDist(r.total.distance / weeks, r) }), RX, y, 44, { color: P.muted });
+    if (r.group !== "swim") {
+      rText(ctx, t("recap.earth"), RX, 1250, 40, { weight: 700 });
+      recapBar(ctx, P, RX, 1290, RW - 2 * RX, r.earth, 36);
+      rText(ctx, t("year.earth", { pct: nf(r.earth * 100, r.earth < 0.1 ? 1 : 0) }), RX, 1400, 40, { color: P.muted });
+    }
+    return r.total.distance > 0;
+  },
+  time(ctx, P, r) {
+    recapTitle(ctx, P, r, t("year.time"));
+    rText(ctx, rHours(r.total.moving_time), RX, 820, 190, { weight: 900 });
+    rText(ctx, t("recap.full_days", { n: nf(r.total.moving_time / 86400, 1) }), RX, 920, 44, { color: P.accent, weight: 700 });
+    const weeks = Math.max(1, r.days_in_period / 7);
+    rText(ctx, t("recap.per_week", { value: rHours(r.total.moving_time / weeks) }), RX, 990, 44, { color: P.muted });
+    if (r.longest_time) {
+      rText(ctx, t("year.longest_time"), RX, 1250, 40, { weight: 700 });
+      rText(ctx, duration(r.longest_time.moving_time), RX, 1350, 90, { weight: 800 });
+      rText(ctx, `${icon(r.longest_time.sport_type)} ${r.longest_time.name} · ${date(r.longest_time.start_date_local, { day: "numeric", month: "long" })}`, RX, 1420, 38, { color: P.muted });
+    }
+    return r.total.moving_time > 0;
+  },
+  elevation(ctx, P, r) {
+    if (r.group === "swim" || !r.total.elevation_gain) return false;
+    recapTitle(ctx, P, r, t("year.elevation"));
+    rText(ctx, elevation(r.total.elevation_gain), RX, 820, 190, { weight: 900 });
+    rText(ctx, t("year.everest", { n: nf(r.everest, r.everest < 10 ? 1 : 0) }), RX, 920, 48, { color: P.accent, weight: 700 });
+    // Everests side by side, the last one filled as far as it was climbed
+    const n = Math.min(10, Math.ceil(r.everest)), per = Math.min(5, n), rows = Math.ceil(n / per);
+    const w = (RW - 2 * RX) / per, h = Math.min(w * 0.8, 520 / rows);
+    for (let i = 0; i < n; i++) {
+      const x = RX + (i % per) * w, y = 1100 + Math.floor(i / per) * (h + 30), fill = Math.min(1, r.everest - i);
+      const tri = () => { ctx.beginPath(); ctx.moveTo(x + 8, y + h); ctx.lineTo(x + w / 2, y); ctx.lineTo(x + w - 8, y + h); ctx.closePath(); };
+      tri(); ctx.fillStyle = P.faint; ctx.fill();
+      ctx.save(); tri(); ctx.clip(); ctx.fillStyle = P.accent; ctx.fillRect(x, y + h * (1 - fill), w, h * fill); ctx.restore();
+    }
+    if (r.everest > 10) rText(ctx, `× ${nf(r.everest / 10, 1)}`, RW - RX, 1100 + rows * (h + 30) + 40, 40, { color: P.muted, align: "right" });
+    if (r.highest?.elevation_gain > 0) {
+      const y = 1100 + rows * (h + 30) + 160;
+      rText(ctx, t("year.highest"), RX, y, 40, { weight: 700 });
+      rText(ctx, elevation(r.highest.elevation_gain), RX, y + 100, 90, { weight: 800 });
+      rText(ctx, `${icon(r.highest.sport_type)} ${r.highest.name} · ${date(r.highest.start_date_local, { day: "numeric", month: "long" })}`, RX, y + 170, 38, { color: P.muted });
+    }
+    return true;
+  },
+  sports(ctx, P, r) {
+    const one = recapMembers(r.group).length === 1;
+    const rows = one ? Object.entries(r.by_sport).map(([type, v]) => ({ v, ico: icon(type), name: typeName(type) }))
+      : GROUP_ORDER.filter((g) => r.by_group[g]).map((g) => ({ v: r.by_group[g], ico: GROUP_ICON[g], name: t(`group.${g}`), g }));
+    rows.sort((a, b) => b.v.moving_time - a.v.moving_time);
+    if (rows.length < 2) return false;
+    recapTitle(ctx, P, r, t("year.sports"));
+    const total = rows.reduce((s, x) => s + x.v.moving_time, 0) || 1;
+    rows.slice(0, 6).forEach((x, i) => {
+      const y = 620 + i * 190;
+      rText(ctx, x.ico, RX, y + 10, 72);
+      rText(ctx, x.name, RX + 110, y - 10, 46, { weight: 700, max: 560 });
+      rText(ctx, `${Math.round((x.v.moving_time / total) * 100)}%`, RW - RX, y - 10, 46, { weight: 800, color: P.accent, align: "right" });
+      recapBar(ctx, P, RX + 110, y + 14, RW - 2 * RX - 110, x.v.moving_time / total, 18);
+      rText(ctx, [rHours(x.v.moving_time), x.v.distance ? distanceOf(x.v.distance, x.g || r.group) : "", t("recap.times", { n: x.v.count })].filter(Boolean).join(" · "), RX + 110, y + 80, 34, { color: P.muted, max: RW - 2 * RX - 110 });
+    });
+    return true;
+  },
+  rhythm(ctx, P, r) {
+    recapTitle(ctx, P, r, t("recap.rhythm"));
+    const best = recapMonths(ctx, P, r, RX, 560, RW - 2 * RX, 480, 34);
+    rText(ctx, t("year.best_month", { m: new Date(2024, best, 1).toLocaleDateString(lang, { month: "long" }) }), RX, 1170, 44, { weight: 700 });
+    rText(ctx, rHours(r.months[best].moving_time), RX, 1230, 38, { color: P.muted });
+    const max = Math.max(1, ...r.weekdays), fav = r.weekdays.indexOf(max), slot = (RW - 2 * RX) / 7;
+    r.weekdays.forEach((n, d) => {
+      const bh = Math.max(4, (n / max) * 200);
+      rBox(ctx, RX + d * slot + slot * 0.2, 1560 - bh, slot * 0.6, bh, 10, d === fav ? P.accent : P.dim);
+      rText(ctx, new Date(2024, 0, 1 + d).toLocaleDateString(lang, { weekday: "short" }), RX + d * slot + slot / 2, 1610, 30, { color: P.muted, align: "center" });
+    });
+    rText(ctx, t("year.fav_day", { d: new Date(2024, 0, 1 + fav).toLocaleDateString(lang, { weekday: "long" }) }), RX, 1320, 44, { weight: 700 });
+    return r.total.count > 0;
+  },
+  consistency(ctx, P, r) {
+    recapTitle(ctx, P, r, t("recap.consistency"));
+    rText(ctx, String(r.active_days), RX, 700, 170, { weight: 900 });
+    rText(ctx, t("recap.days_of", { of: r.days_in_period, pct: Math.round((r.active_days / r.days_in_period) * 100) }), RX, 770, 42, { color: P.muted });
+    // one row per month, one square per day
+    const active = new Set(r.active_dates), cell = (RW - 2 * RX - 60) / 31, size = cell * 0.78;
+    for (let m = 0; m < 12; m++) {
+      const y = 850 + m * (cell + 6), days = new Date(r.year, m + 1, 0).getDate();
+      rText(ctx, new Date(2024, m, 1).toLocaleDateString(lang, { month: "narrow" }), RX, y + size - 4, 26, { color: P.muted });
+      for (let d = 1; d <= days; d++) {
+        const iso = `${r.year}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+        rBox(ctx, RX + 60 + (d - 1) * cell, y, size, size, 5, active.has(iso) ? P.accent : iso > r.upto ? "rgba(255,255,255,.04)" : P.faint);
+      }
+    }
+    const y = 850 + 12 * (cell + 6) + 110;
+    rText(ctx, t("year.streak"), RX, y, 40, { weight: 700 });
+    rText(ctx, t("year.streak_days", { n: r.best_streak }), RX, y + 80, 70, { weight: 800, color: P.accent });
+    return r.active_days > 0;
+  },
+  highlights(ctx, P, r) {
+    const items = [];
+    const when = (a) => date(a.start_date_local, { day: "numeric", month: "long" });
+    if (r.longest) items.push([t("year.longest"), distanceOf(r.longest.distance, r.longest.group), `${icon(r.longest.sport_type)} ${r.longest.name} · ${when(r.longest)}`]);
+    if (r.highest && r.highest.elevation_gain > 0 && r.group !== "swim") items.push([t("year.highest"), elevation(r.highest.elevation_gain), `${icon(r.highest.sport_type)} ${r.highest.name} · ${when(r.highest)}`]);
+    for (const x of r.records.filter((x) => x.personal_best)) items.push([`${t("recap.pb")} · ${t(`rec.${x.key}`)}`, duration(x.run.elapsed_time), `${x.run.name} · ${when(x.run)}`]);
+    for (const race of r.races) items.push([`${t("recap.race")} · ${date(race.date, { day: "numeric", month: "long" })}`, duration(race.elapsed_time), `${race.name} · ${distanceOf(race.distance, "run")}`]);
+    if (!items.length) return false;
+    recapTitle(ctx, P, r, t("recap.highlights"));
+    items.slice(0, 6).forEach(([label, value, sub], i) => {
+      const y = 560 + i * 200;
+      rBox(ctx, RX, y, RW - 2 * RX, 176, 26, P.faint);
+      rText(ctx, label, RX + 32, y + 50, 30, { color: P.accent, weight: 700, max: RW - 2 * RX - 64 });
+      rText(ctx, value, RX + 32, y + 112, 54, { weight: 800, max: RW - 2 * RX - 64 });
+      rText(ctx, sub, RX + 32, y + 156, 30, { color: P.muted, max: RW - 2 * RX - 64 });
+    });
+    return true;
+  },
+  goals(ctx, P, r) {
+    if (!r.goals.length && !r.period_goals.length) return false;
+    recapTitle(ctx, P, r, t("goals.title"));
+    let y = 600;
+    for (const g of r.goals.slice(0, 4)) {
+      const done = g.state === "done";
+      rText(ctx, `${GROUP_ICON[g.sport_group]} ${g.beat_year ? t("goals.beat", { year: g.beat_year }) : t("goals.fixed", { value: goalValue(g.target, g) })}`, RX, y, 42, { weight: 700, max: 700 });
+      rText(ctx, done ? "🏁" : `${Math.floor((g.done / g.target) * 100)}%`, RW - RX, y, 46, { weight: 800, color: P.accent, align: "right" });
+      recapBar(ctx, P, RX, y + 30, RW - 2 * RX, g.done / g.target, 26);
+      rText(ctx, `${goalValue(g.done, g)} / ${goalValue(g.target, g)}`, RX, y + 110, 34, { color: P.muted });
+      y += 220;
+    }
+    for (const g of r.period_goals.slice(0, 3)) {
+      rText(ctx, `${GROUP_ICON[g.sport_group]} ${t(`recap.goal_${g.period}`)}`, RX, y, 42, { weight: 700 });
+      rText(ctx, `${g.hits} / ${g.count}`, RW - RX, y, 46, { weight: 800, color: P.accent, align: "right" });
+      recapBar(ctx, P, RX, y + 30, RW - 2 * RX, g.hits / g.count, 26);
+      rText(ctx, t(`recap.goal_hits_${g.period}`, { hits: g.hits, n: g.count }), RX, y + 110, 34, { color: P.muted });
+      y += 220;
+    }
+    return true;
+  },
+  routes(ctx, P, r) {
+    const lines = recapMap ? recapLines(r.routes) : [];
+    const fav = r.courses.favourite;
+    if (!lines.length && !fav && !r.courses.index) return false;
+    recapTitle(ctx, P, r, t("recap.routes"));
+    const mapped = recapMapDraw(ctx, P, lines, RX, 470, RW - 2 * RX, 700, P.route, 3.5);
+    let y = mapped ? 1270 : 620;
+    if (fav) {
+      rText(ctx, t("recap.favourite"), RX, y, 36, { color: P.accent, weight: 700 });
+      rText(ctx, fav.name, RX, y + 70, 56, { weight: 800, max: RW - 2 * RX - 200 });
+      rText(ctx, `${GROUP_ICON[fav.group]} ${distanceOf(fav.distance, fav.group)} · ${t("recap.times", { n: fav.count })}`, RX, y + 125, 36, { color: P.muted });
+      const thumb = recapLines([fav.polyline]);
+      recapMapDraw(ctx, P, thumb.length ? thumb : [decodePolyline(fav.polyline)], RW - RX - 170, y - 30, 170, 170, P.accent, 5);
+      y += 230;
+    }
+    if (r.courses.index) {
+      rText(ctx, `i${r.courses.index}`, RX, y + 40, 90, { weight: 900, color: P.accent });
+      rWrap(ctx, t("recap.index", { n: r.courses.index }), RX + 200, y, 34, 44, { color: P.muted, max: RW - 2 * RX - 200 });
+    }
+    return true;
+  },
+  outro(ctx, P, r) {
+    drawStory(ctx, P, r, true);
+    return true;
+  },
+};
+
+// every image as a canvas: the story first, then the slides that have something to show
+function recapCanvases(r) {
+  const P = recapPalette(), make = () => {
+    const c = document.createElement("canvas");
+    c.width = RW; c.height = RH;
+    return c;
+  };
+  const story = make();
+  drawStory(story.getContext("2d"), P, r);
+  const slides = [];
+  for (const key of RECAP_SLIDES) {
+    const c = make(), ctx = c.getContext("2d");
+    recapFrame(ctx, P, r);
+    if (RECAP_DRAW[key](ctx, P, r)) slides.push({ key, canvas: c });
+  }
+  // page numbers once it is known which slides there are
+  const on = slides.filter((s) => !recapOff.has(s.key));
+  on.forEach((s, i) => {
+    if (s.key === "outro") return;
+    const ctx = s.canvas.getContext("2d");
+    rText(ctx, `${i + 1}/${on.length}`, RW - RX, 200, 32, { weight: 600, color: recapPalette().dim, align: "right" });
+  });
+  return { story, slides };
+}
+
+// ---- saving: one PNG, or several in a ZIP (stored, no compression: PNGs are compressed already) ----
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+function crc32(bytes) {
+  let c = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+async function zipFiles(files) {
+  const enc = new TextEncoder(), parts = [], central = [], now = new Date();
+  const time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+  const day = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+  let offset = 0;
+  for (const f of files) {
+    const data = new Uint8Array(await f.blob.arrayBuffer()), name = enc.encode(f.name), crc = crc32(data);
+    const head = new DataView(new ArrayBuffer(30));
+    [[0, 0x04034b50, 4], [4, 20], [10, time], [12, day], [14, crc, 4], [18, data.length, 4], [22, data.length, 4], [26, name.length]]
+      .forEach(([at, v, n]) => (n === 4 ? head.setUint32(at, v, true) : head.setUint16(at, v, true)));
+    parts.push(head, name, data);
+    const entry = new DataView(new ArrayBuffer(46));
+    [[0, 0x02014b50, 4], [4, 20], [6, 20], [12, time], [14, day], [16, crc, 4], [20, data.length, 4], [24, data.length, 4], [28, name.length], [42, offset, 4]]
+      .forEach(([at, v, n]) => (n === 4 ? entry.setUint32(at, v, true) : entry.setUint16(at, v, true)));
+    central.push(entry, name);
+    offset += 30 + name.length + data.length;
+  }
+  const size = central.reduce((s, p) => s + p.byteLength, 0), end = new DataView(new ArrayBuffer(22));
+  [[0, 0x06054b50, 4], [8, files.length], [10, files.length], [12, size, 4], [16, offset, 4]]
+    .forEach(([at, v, n]) => (n === 4 ? end.setUint32(at, v, true) : end.setUint16(at, v, true)));
+  return new Blob([...parts, ...central, end], { type: "application/zip" });
+}
+const canvasBlob = (c) => new Promise((resolve) => c.toBlob(resolve, "image/png"));
+function saveBlob(blob, name) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+// on a phone: the system's share sheet (Instagram among the apps); anywhere else: download
+async function shareImages(files) {
+  const list = files.map((f) => new File([f.blob], f.name, { type: "image/png" }));
+  try {
+    await navigator.share({ files: list });
+  } catch (e) {
+    if (e.name !== "AbortError") alert(t("recap.share_failed"));
+  }
+}
+const canShareFiles = () => !!navigator.canShare && navigator.canShare({ files: [new File([""], "x.png", { type: "image/png" })] });
+
+async function renderRecap() {
+  const view = $("#view");
+  const r = await api("GET", `/api/recap/${recapYear}?group=${recapGroup || "all"}`);
+  const groups = GROUP_ORDER.filter((g) => r.groups[g]);
+  if (!recapGroup) {
+    // to start with only the sport of the year (the most time), the one to show off; more can be added
+    const main = groups.slice().sort((a, b) => (r.by_group[b]?.moving_time || 0) - (r.by_group[a]?.moving_time || 0))[0];
+    recapGroup = main || "all";
+    if (main) { history.replaceState(null, "", `#recap/${r.year}/${main}`); return renderRecap(); }
+  }
+  if (!r.total.count && r.group !== "all" && groups.length) { recapGroup = null; return renderRecap(); } // none of them that year
+  const chosen = r.group === "all" ? groups : recapMembers(r.group);
+  const highlights = recapHighlights(r);
+  if (recapHighlight !== "auto" && !highlights[recapHighlight]) recapHighlight = "auto";
+  const prefix = `trailbook-${r.year}${r.group !== "all" ? `-${r.group.replaceAll(",", "-")}` : ""}`;
+  view.innerHTML = `
+    <a href="#year/${r.year}/${chosen.length === 1 ? chosen[0] : "all"}" class="back">‹ ${esc(t("year.title", { year: r.year }))}</a>
+    <h1>${esc(t("recap.title", { year: r.year }))}</h1>
+    <div class="recap-controls">
+      <div><label for="rcYear">${esc(t("goals.year"))}</label><select id="rcYear">${r.years.map((y) => `<option ${y === r.year ? "selected" : ""}>${y}</option>`).join("")}</select></div>
+    </div>
+    ${groups.length > 1 ? `<label>${esc(t("recap.sports"))}</label>
+    <div class="chips recap-groups">${groups.map((g) => `<button class="chip ${chosen.includes(g) ? "on" : ""}" aria-pressed="${chosen.includes(g)}" data-rg="${g}"><span aria-hidden="true">${GROUP_ICON[g]}</span> ${esc(t(`group.${g}`))}</button>`).join("")}</div>
+    <p class="muted goal-hint recap-hint">${esc(t("recap.sports_hint"))}</p>` : ""}
+    ${r.running ? `<p class="muted">${esc(t("recap.running", { date: date(r.upto, { day: "numeric", month: "long" }) }))}</p>` : ""}
+    ${!r.total.count ? `<div class="card muted">${esc(t("year.empty", { year: r.year }))}</div>` : `<div class="grid">
+    <section class="card">
+      <h2>${esc(t("recap.story"))}</h2>
+      <p class="muted">${esc(t("recap.story_hint"))}</p>
+      <div class="recap-story">
+        <div class="recap-preview" id="rcStory"></div>
+        <div class="recap-options">
+          <label for="rcHighlight">${esc(t("recap.highlight"))}</label>
+          <select id="rcHighlight">${RECAP_HIGHLIGHTS.filter((k) => k === "auto" || highlights[k]).map((k) => `<option value="${k}" ${k === recapHighlight ? "selected" : ""}>${esc(t(`recap.hl.${k}`))}</option>`).join("")}</select>
+          <label class="goal-dash" style="margin-top:12px"><input type="checkbox" id="rcMap" ${recapMap ? "checked" : ""}> ${esc(t("recap.map"))}</label>
+          <p class="muted goal-hint">${esc(t("recap.map_hint"))}</p>
+          <div class="recap-buttons"><button class="primary" id="rcStorySave">${esc(t("recap.download"))}</button>
+            ${canShareFiles() ? `<button id="rcStoryShare">${esc(t("recap.share"))}</button>` : ""}</div>
+        </div>
+      </div>
+    </section>
+    <section class="card">
+      <h2>${esc(t("recap.reel"))}</h2>
+      <p class="muted">${esc(t("recap.reel_hint"))}</p>
+      <div class="recap-slides" id="rcSlides"></div>
+      <div class="recap-buttons"><button class="primary" id="rcReelSave"></button>
+        ${canShareFiles() ? `<button id="rcReelShare">${esc(t("recap.share"))}</button>` : ""}</div>
+    </section></div>`}`;
+  $("#rcYear").onchange = (e) => { location.hash = `#recap/${e.target.value}/${recapGroup}`; };
+  view.querySelectorAll("[data-rg]").forEach((b) => (b.onclick = () => {
+    const next = chosen.includes(b.dataset.rg) ? chosen.filter((g) => g !== b.dataset.rg) : [...chosen, b.dataset.rg];
+    if (!next.length) return; // at least one
+    location.hash = `#recap/${recapYear}/${GROUP_ORDER.filter((g) => next.includes(g)).join(",")}`;
+  }));
+  if (!r.total.count) return;
+
+  let images;
+  const reelFiles = async () => {
+    const on = images.slides.filter((s) => !recapOff.has(s.key));
+    return Promise.all(on.map(async (s, i) => ({ name: `${prefix}-${String(i + 1).padStart(2, "0")}-${s.key}.png`, blob: await canvasBlob(s.canvas) })));
+  };
+  const storyFile = async () => [{ name: `${prefix}-story.png`, blob: await canvasBlob(images.story) }];
+  const draw = () => {
+    images = recapCanvases(r);
+    $("#rcStory").replaceChildren(images.story);
+    $("#rcSlides").innerHTML = images.slides.map((s) => `<label class="recap-slide ${recapOff.has(s.key) ? "off" : ""}" data-slide="${s.key}">
+      <span class="recap-img"></span><span class="recap-check"><input type="checkbox" ${recapOff.has(s.key) ? "" : "checked"}> ${esc(t(`recap.slide.${s.key}`))}</span></label>`).join("");
+    images.slides.forEach((s) => $(`[data-slide="${s.key}"] .recap-img`).append(s.canvas));
+    view.querySelectorAll("[data-slide] input").forEach((c) => (c.onchange = () => {
+      const key = c.closest("[data-slide]").dataset.slide;
+      if (c.checked) recapOff.delete(key); else recapOff.add(key);
+      draw();
+    }));
+    const n = images.slides.filter((s) => !recapOff.has(s.key)).length;
+    $("#rcReelSave").textContent = t("recap.download_reel", { n });
+    $("#rcReelSave").disabled = !n;
+    if ($("#rcReelShare")) $("#rcReelShare").disabled = !n;
+  };
+  draw();
+  $("#rcHighlight").onchange = (e) => { recapHighlight = e.target.value; draw(); };
+  $("#rcMap").onchange = (e) => { recapMap = e.target.checked; draw(); };
+  $("#rcStorySave").onclick = async () => { const [f] = await storyFile(); saveBlob(f.blob, f.name); };
+  $("#rcReelSave").onclick = async () => saveBlob(await zipFiles(await reelFiles()), `${prefix}-reel.zip`);
+  if ($("#rcStoryShare")) $("#rcStoryShare").onclick = async () => shareImages(await storyFile());
+  if ($("#rcReelShare")) $("#rcReelShare").onclick = async () => shareImages(await reelFiles());
 }
 
 // ---------- results: records · races · fitness ----------

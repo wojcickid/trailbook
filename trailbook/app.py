@@ -413,6 +413,17 @@ def create_app(
             raise HTTPException(404, "no such year")
         return stats.year_review(db, int(year), group=group)
 
+    @app.get("/api/recap/{year}")
+    def get_recap(year: int, group: str = sports.ALL) -> dict[str, Any]:
+        """One year for the story and reel images: the year in numbers, its goals, races, repeated routes
+        and the encoded routes for the map; for all sports, one group or several (``group=run,ride``)."""
+        chosen = sports.selection(group)
+        if not chosen:
+            raise HTTPException(400, "unknown group")
+        if not 1970 <= year <= date.today().year:
+            raise HTTPException(404, "no such year")
+        return stats.recap(db, year, chosen)
+
     class RaceIn(BaseModel):
         name: str = Field(default="", max_length=120)
         date: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")

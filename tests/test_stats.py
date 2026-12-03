@@ -804,3 +804,71 @@ def test_weight_goal(tmp_path):
     assert stats.weight_goal({**goal, "by": None}, days, today)["state"] == "on_track"  # going the right way
     gain = stats.weight_goal({"target": 92.0, "by": None, "since": day(28)}, days, today)
     assert gain["left"] == 3.5 and gain["state"] == "in_progress" and gain["eta"] is None
+
+
+def test_recap_of_a_year(tmp_path):
+    db = Database(tmp_path / "t.db")
+    db.upsert_activities(
+        [
+            _run(1, "2025-03-02", 10000, 3000),
+            _run(2, "2025-03-03", 21100, 6600),
+            _run(3, "2025-07-10", 5000, 1500),
+            _run(4, "2024-05-05", 8000, 2400),
+            _run(5, "2025-04-01", 3000, 1800, sport="Walk"),
+        ]
+    )
+    db.add_goal("run", 2025, "distance", 30000.0, None)
+    db.add_goal("run", 2026, "distance", 1e6, None)  # another year
+    weekly = db.add_goal("run", 2025, "distance", 10000.0, None, "week")
+    with db.connect() as conn:  # set at the start of March 2025
+        conn.execute("UPDATE goals SET created = '2025-03-01' WHERE id = ?", (weekly,))
+    r = stats.recap(db, 2025, today=date(2026, 1, 10))
+    assert not r["running"] and r["total"]["count"] == 4 and r["previous"]["count"] == 1
+    assert r["active_dates"] == ["2025-03-02", "2025-03-03", "2025-04-01", "2025-07-10"]
+    assert r["goals"] == [
+        {
+            "sport_group": "run",
+            "metric": "distance",
+            "target": 30000.0,
+            "beat_year": None,
+            "done": 36100.0,
+            "state": "done",
+        }
+    ]
+    # weeks from the one of 1 March (Monday 24 February) to the last one starting in 2025
+    week = r["period_goals"][0]
+    assert (
+        week["period"] == "week" and week["count"] == 45 and week["hits"] == 2
+    )  # Sunday 2 and Monday 3 March
+    assert r["races"] == [] and r["routes"] == [] and r["courses"]["favourite"] is None
+    walk = stats.recap(db, 2025, "walk", today=date(2026, 1, 10))
+    assert walk["total"]["count"] == 1 and walk["goals"] == [] and walk["period_goals"] == []
+    # while the year runs, the current week counts once it is hit
+    running = stats.recap(db, 2025, today=date(2025, 3, 4))
+    assert running["running"] and running["period_goals"][0] == {**week, "hits": 2, "count": 2}
+
+
+def test_recap_of_chosen_sports(tmp_path):
+    db = Database(tmp_path / "t.db")
+    db.upsert_activities(
+        [
+            _run(1, "2025-03-02", 10000, 3000),
+            _run(2, "2025-03-03", 30000, 4000, sport="Ride"),
+            _run(3, "2025-03-04", 5000, 3600, sport="Walk"),
+            _run(4, "2025-03-05", 0, 3600, sport="Yoga"),
+        ]
+    )
+    db.add_goal("walk", 2025, "distance", 1000.0, None)
+    db.add_goal("all", 2025, "distance", 1000.0, None)
+    assert sports.selection("ride,run") == "run,ride" and sports.selection("run") == "run"
+    assert sports.selection("run,walk,ride,swim,other") == "all" and sports.selection("run,bogus") is None
+    assert sports.selection("") is None and sports.selection("all,run") == "all"
+    r = stats.recap(db, 2025, "run,ride", today=date(2026, 1, 1))
+    assert r["total"]["count"] == 2 and r["total"]["distance"] == 40000
+    assert set(r["by_group"]) == {"run", "ride"} and r["by_sport"] == {} and r["goals"] == []
+    assert r["active_dates"] == ["2025-03-02", "2025-03-03"]
+    assert [g["sport_group"] for g in stats.recap(db, 2025, today=date(2026, 1, 1))["goals"]] == [
+        "walk",
+        "all",
+    ]
+    assert stats.recap(db, 2025, "walk,other", today=date(2026, 1, 1))["total"]["count"] == 2

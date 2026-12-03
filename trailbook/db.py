@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 ACTIVITY_COLUMNS = (
     "id",
@@ -185,6 +185,9 @@ class Database:
                         WHERE period != 'year' AND id NOT IN (SELECT goal_id FROM goal_changes);
                     """
                 )
+            # the day a goal was set: a weekly or monthly one counts in a year's recap from then on
+            if version < 10 and "created" not in {r[1] for r in conn.execute("PRAGMA table_info(goals)")}:
+                conn.execute("ALTER TABLE goals ADD COLUMN created TEXT")
             conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
     # --- settings -----------------------------------------------------------------------------
@@ -366,8 +369,8 @@ class Database:
         """A goal; a weekly or monthly one with its ``rule`` (mode, target or increase/min/max)."""
         with self.connect() as conn:
             cur = conn.execute(
-                "INSERT INTO goals (sport_group, year, metric, target, beat_year, period) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
+                "INSERT INTO goals (sport_group, year, metric, target, beat_year, period, created) "
+                "VALUES (?, ?, ?, ?, ?, ?, date('now', 'localtime'))",
                 (sport_group, year, metric, target, beat_year, period),
             )
             if period != "year":

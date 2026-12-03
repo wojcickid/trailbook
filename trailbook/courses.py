@@ -208,7 +208,7 @@ def _all_courses(db: Database) -> list[dict[str, Any]]:
 
 def courses(db: Database, group: str = sports.ALL, year: int | None = None) -> dict[str, Any]:
     """Courses of one sport group, counted in one year or in all, most completed first, with the index."""
-    group = group if group in sports.NAMES else sports.ALL
+    group = sports.selection(group) or sports.ALL
     every = _all_courses(db)
     with db.connect() as conn:
         acts = {
@@ -231,7 +231,7 @@ def courses(db: Database, group: str = sports.ALL, year: int | None = None) -> d
         if not members:
             continue
         groups[c["group"]] += 1
-        if group != sports.ALL and c["group"] != group:
+        if not sports.includes(group, c["group"]):
             continue
         for m in members:
             m["group"] = c["group"]

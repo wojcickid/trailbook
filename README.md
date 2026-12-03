@@ -60,6 +60,8 @@ No accounts, no cloud, no tracking.
     dashboard too. Goals for every week or month as well: a fixed number you can change from this or the
     next period on, or for one period only (past periods keep the target they had), or an automatic one
     that follows the average of the weeks or months before plus a few per cent, within your limits.
+- **Year recap to share**: a story image and a reel (a series of images) for Instagram for any year –
+  the numbers, a route map that does not show where you live, the months, highlights, goals and routes.
 - **Two layouts**: one column with bottom tabs on phones, a sidebar and a grid on desktops.
 - **English and Polish**, metric and imperial units, light and dark mode and eleven colour themes, five of them pastel
   (handy when one household runs two instances).

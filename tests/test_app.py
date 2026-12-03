@@ -308,6 +308,13 @@ def test_calendar_and_year_endpoints(client):
     assert client.get("/api/year/nonsense").status_code == 404
     assert client.get(f"/api/year/{year}?group=run").json()["group"] == "run"
     assert client.get(f"/api/year/{year}?group=nonsense").status_code == 400
+    recap = client.get(f"/api/recap/{year - 1}").json()
+    assert recap["year"] == year - 1 and not recap["running"] and recap["routes"] and recap["active_dates"]
+    assert {"goals", "period_goals", "races", "courses"} <= recap.keys()
+    assert client.get(f"/api/recap/{year + 1}").status_code == 404
+    assert client.get(f"/api/recap/{year}?group=nonsense").status_code == 400
+    assert client.get(f"/api/recap/{year - 1}?group=ride,run").json()["group"] == "run,ride"
+    assert client.get(f"/api/recap/{year - 1}?group=run,nonsense").status_code == 400
 
 
 def test_races_and_form_endpoints(client):

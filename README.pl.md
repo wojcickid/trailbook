@@ -59,6 +59,8 @@ Bez kont, bez chmury, bez śledzenia.
     albo miesiąc: stała liczba, którą zmienisz od tego lub następnego okresu albo tylko na jeden (minione
     okresy zachowują swój cel), albo cel automatyczny – średnia z poprzednich tygodni lub miesięcy plus
     kilka procent, w podanych granicach.
+- **Podsumowanie roku do udostępnienia**: obraz na Story i rolka (seria obrazów) na Instagram za dowolny
+  rok – liczby, mapa tras, która nie zdradza, gdzie mieszkasz, miesiące, wyróżnienia, cele i trasy.
 - **Dwa układy**: na telefonie jedna kolumna i zakładki na dole, na komputerze menu z boku i siatka.
 - **Polski i angielski**, jednostki metryczne i imperialne, tryb jasny i ciemny oraz jedenaście motywów
   kolorystycznych, w tym pięć pastelowych (łatwo odróżnić dwie instancje w jednym domu).

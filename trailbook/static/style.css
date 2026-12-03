@@ -606,3 +606,20 @@ textarea { resize: vertical; }
 .order-list button { padding: 4px 10px; min-width: 40px; }
 .order-list li.order-sep { border-top: 1px dashed var(--line); padding: 10px 0 4px 30px; font-size: 13px; color: var(--muted); }
 .order-list li.order-sep + li { border-top: 0; }
+
+/* year recap: the story and the reel slides, previewed small, saved at 1080×1920 */
+.recap-link { display: inline-block; margin: 4px 0 12px; font-weight: 600; }
+.recap-controls { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.recap-controls > div { min-width: 160px; }
+.recap-groups { margin: 4px 0 0; }
+.recap-hint { margin-bottom: 14px; }
+.recap-story { display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-start; margin-top: 12px; }
+.recap-preview canvas, .recap-img canvas { display: block; width: 100%; height: auto; border-radius: 12px; box-shadow: 0 2px 10px rgba(0, 0, 0, .18); }
+.recap-preview { width: 270px; max-width: 100%; }
+.recap-options { flex: 1; min-width: 220px; }
+.recap-buttons { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+.recap-slides { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 14px; margin-top: 12px; }
+.recap-slide { display: flex; flex-direction: column; gap: 6px; margin: 0; cursor: pointer; color: var(--text); font-size: 13px; }
+.recap-slide.off .recap-img { opacity: .35; }
+.recap-check { display: flex; align-items: center; gap: 6px; }
+.recap-check input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
