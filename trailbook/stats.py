@@ -1,5 +1,6 @@
 """Aggregations for the dashboard. All dates use the athlete's local time."""
 
+import math
 from datetime import date, timedelta
 from typing import Any
 
@@ -1084,7 +1085,7 @@ def period_goal_progress(
         rule = (only if with_only else None) or base
         if rule["mode"] != "auto":
             return rule["target"] or 0.0
-        value = round(auto_base(s) * (1 + (rule["increase"] or 0) / 100) / step) * step
+        value = _round_half_up(auto_base(s) * (1 + (rule["increase"] or 0) / 100), step)
         if rule["max_target"]:
             value = min(value, rule["max_target"])
         return max(value, rule["min_target"] or step)
@@ -1522,3 +1523,8 @@ def plan_today(db: Database, today: date | None = None) -> dict[str, Any] | None
         "today": [w for w in week["workouts"] if w["date"] == today.isoformat()],
         "next": upcoming[0] if upcoming else None,
     }
+
+
+def _round_half_up(value: float, step: float) -> float:
+    """To the nearest ``step``, halves up (round() would go to the even one: 11 250 m → 11 000)."""
+    return math.floor(value / step + 0.5) * step

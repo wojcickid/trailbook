@@ -876,3 +876,8 @@ def test_recap_of_chosen_sports(tmp_path):
         "all",
     ]
     assert stats.recap(db, 2025, "walk,other", today=date(2026, 1, 1))["total"]["count"] == 2
+
+
+def test_automatic_goal_rounds_halves_up():
+    assert stats._round_half_up(11250, 500) == 11500
+    assert stats._round_half_up(11249, 500) == 11000
