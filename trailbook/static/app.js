@@ -1,7 +1,7 @@
 // Trailbook frontend: no framework, one module. Views: setup wizard, dashboard, activities, settings.
+import { asDate, decodePolyline, duration, esc, hours, mmss, parseDuration, parseNumber } from "./format.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 let status = null;
 let strings = {};
@@ -54,18 +54,7 @@ function distanceOf(m, group, digits = 1) {
 function elevation(m) {
   return units === "imperial" ? `${nf(m * 3.28084, 0)} ft` : `${nf(m, 0)} m`;
 }
-function duration(s) {
-  s = Math.round(s);
-  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
-  return h ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}` : `${m}:${String(sec).padStart(2, "0")}`;
-}
-function hours(s) {
-  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
-  return `${h} h ${String(m).padStart(2, "0")}`;
-}
 const SPEED_SPORTS = new Set(["Ride", "GravelRide", "MountainBikeRide", "EBikeRide", "VirtualRide", "Velomobile", "Handcycle", "InlineSkate", "NordicSki", "AlpineSki", "BackcountrySki", "Kayaking", "Rowing", "Canoeing"]);
-// rounded to whole seconds first, so 4:59.7 becomes 5:00 (not 4:00)
-const mmss = (s) => { const r = Math.round(s); return `${Math.floor(r / 60)}:${String(r % 60).padStart(2, "0")}`; };
 // running and walking get a pace (min/km), swimming min/100 m, wheels and skis a speed (km/h)
 function pace(metres, seconds, sport, group) {
   if (!metres || !seconds) return "–";
@@ -77,8 +66,6 @@ function pace(metres, seconds, sport, group) {
   const per = units === "imperial" ? seconds / (metres / 1000 / KM_PER_MI) : seconds / (metres / 1000);
   return `${mmss(per)} /${units === "imperial" ? "mi" : "km"}`;
 }
-// "YYYY-MM-DD" alone is read by new Date() as UTC midnight, the day before west of Greenwich: local midnight
-const asDate = (iso) => new Date(/^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso}T00:00` : iso);
 const date = (iso, opts = { day: "numeric", month: "short", year: "numeric" }) => asDate(iso).toLocaleDateString(lang, opts);
 const dateTime = (iso) => asDate(iso).toLocaleString(lang, { weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 const SPORT_ICON = {
@@ -855,15 +842,6 @@ function isParkrun(type, time, day, metres) {
   const minutes = +time.slice(0, 2) * 60 + +time.slice(3, 5);
   return new Date(`${day}T12:00`).getDay() === 6 && Math.abs(minutes - 9 * 60) <= 30;
 }
-// "1:05:30", "45:30" or "45" (minutes) → seconds
-function parseDuration(text) {
-  const parts = text.trim().split(/[:;.,]/).map((p) => (/^\d+$/.test(p) ? +p : NaN));
-  if (!parts.length || parts.length > 3 || parts.some(Number.isNaN)) return null;
-  const [h, m, s] = parts.length === 3 ? parts : parts.length === 2 ? [0, ...parts] : [0, parts[0], 0];
-  const total = h * 3600 + m * 60 + s;
-  return total > 0 ? total : null;
-}
-const parseNumber = (text) => (text.trim() === "" ? null : Number(text.trim().replace(",", ".")));
 const pad = (n) => String(n).padStart(2, "0");
 const inUnits = (m, digits) => +(units === "imperial" ? m / 1000 / KM_PER_MI : m / 1000).toFixed(digits);
 
@@ -994,22 +972,6 @@ function loadLeaflet() {
     });
   }
   return leafletReady;
-}
-// encoded polyline (Google's algorithm, precision 5), as stored by the server
-function decodePolyline(text) {
-  const points = [];
-  let index = 0, lat = 0, lon = 0;
-  while (index < text.length) {
-    const deltas = [];
-    for (let k = 0; k < 2; k++) {
-      let shift = 0, result = 0, byte;
-      do { byte = text.charCodeAt(index++) - 63; result |= (byte & 0x1f) << shift; shift += 5; } while (byte >= 0x20);
-      deltas.push(result & 1 ? ~(result >> 1) : result >> 1);
-    }
-    lat += deltas[0]; lon += deltas[1];
-    points.push([lat / 1e5, lon / 1e5]);
-  }
-  return points;
 }
 // Map styles: the configured tiles (OpenStreetMap by default) shown grey, as they are or dark, plus a
 // terrain map. Grey is the default: coloured routes stand out best on it, in light and dark theme alike.

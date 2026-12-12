@@ -26,6 +26,7 @@ tests use a fake Strava client, demo mode uses generated activities.
 | `trailbook/sports.py` | sport groups (running, walking, cycling, …) |
 | `trailbook/stats.py` | dashboard, period summaries, records and heatmap queries |
 | `trailbook/demo.py` | generated demo activities |
+| `trailbook/static/format.js` | pure formatting helpers of the frontend, tested in `tests/js/` |
 | `trailbook/static/` | frontend (plain HTML/CSS/JS, no build step), translations in `i18n/`, Leaflet in `vendor/` |
 | `tests/` | pytest suite |
 
@@ -33,6 +34,8 @@ tests use a fake Strava client, demo mode uses generated activities.
 
 - `ruff check .` and `ruff format --check .` pass.
 - `pytest` passes; new behaviour comes with tests.
+- `node --test tests/js/*.test.js` passes (Node 22): pure helpers of the frontend live in
+  `trailbook/static/format.js` and are tested there.
 - User-facing texts are added to **both** `trailbook/static/i18n/en.json` and `pl.json`
   (a test checks that the keys match).
 - Never commit real activity data, Strava credentials or tokens. Use demo data for screenshots.
