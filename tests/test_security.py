@@ -109,3 +109,13 @@ def test_health_check_fails_when_the_database_is_broken(client, tmp_path):
     db_file.write_bytes(b"this is not a database" * 100)
     response = client.get("/healthz")
     assert response.status_code == 503 and response.json()["error"] == "database"
+
+
+def test_security_headers(client):
+    page = client.get("/")
+    assert "script-src 'self'" in page.headers["content-security-policy"]
+    assert page.headers["x-content-type-options"] == "nosniff"
+    assert page.headers["x-frame-options"] == "SAMEORIGIN"
+    assert client.get("/api/status").headers["x-content-type-options"] == "nosniff"
+    assert client.get("/api/docs").status_code == 200  # Swagger UI has its own inline script: no CSP there
+    assert "content-security-policy" not in client.get("/api/docs").headers

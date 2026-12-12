@@ -45,6 +45,13 @@ NAV_VIEWS = ("dashboard", "activities", "plan", "map", "courses", "records", "se
 DASHBOARD_BLOCKS = ("summary", "plan", "load", "goals", "weight", "weekly", "calendar")
 STATE_TTL = 600  # seconds an OAuth "state" stays valid
 WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+# the app's page: only its own scripts; map tiles may come from any server (TRAILBOOK_MAP_TILES); the
+# views build HTML with style attributes, hence 'unsafe-inline' for styles only
+CSP = (
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: blob: https: http:; connect-src 'self'; object-src 'none'; base-uri 'self'; "
+    "frame-ancestors 'self'"
+)
 MAX_UPLOAD = 4 * 1024**3  # the Strava export with all activity files can be large
 
 API_TAGS = {
@@ -1006,6 +1013,9 @@ def create_app(
         response = await call_next(request)
         if request.url.path.startswith("/static/"):
             response.headers["Cache-Control"] = "no-cache"
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("Referrer-Policy", "same-origin")
+        response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
         return response
 
     # the version in asset URLs makes every release a new address, so nothing stale is reused
@@ -1021,7 +1031,10 @@ def create_app(
     def index() -> HTMLResponse:
         # the theme is in the page itself, so it does not flash the default colours while loading
         theme = db.get("theme", THEMES[0])
-        return HTMLResponse(page.replace("{{theme}}", theme), headers={"Cache-Control": "no-cache"})
+        return HTMLResponse(
+            page.replace("{{theme}}", theme),
+            headers={"Cache-Control": "no-cache", "Content-Security-Policy": CSP},
+        )
 
     return app
 
