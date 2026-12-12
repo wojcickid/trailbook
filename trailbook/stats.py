@@ -1007,7 +1007,7 @@ def goal_progress(db: Database, goal: dict[str, Any], today: date | None = None)
         "need_per_week": left * 7 / days_to_go if days_to_go else None,
         "open": is_open,
         "week_pace": week_pace,
-        "week_done": done - before if first <= monday <= today else 0.0,
+        "week_done": done - before if is_open and day >= 0 else 0.0,  # nothing this week in a past year
         "week_need": week_need,
         "projection": projection,
         "state": state,
@@ -1110,10 +1110,16 @@ def period_goal_progress(
             value = min(value, rule["max_target"])
         return max(value, rule["min_target"] or step)
 
+    # periods before the goal was set are shown, but do not count as hits or for the streak
+    created = goal.get("created")
+    since = period_start(period, date.fromisoformat(created[:10])).isoformat() if created else ""
     history = []
     for s in starts[:-1]:
         d, tgt = total(s, period_after(period, s)), target_of(s)
-        history.append({"start": s.isoformat(), "done": d, "target": tgt, "hit": d >= tgt})
+        entry = {"start": s.isoformat(), "done": d, "target": tgt, "hit": d >= tgt}
+        if s.isoformat() < since:
+            entry["before_goal"] = True
+        history.append(entry)
     base, only = _goal_rules(goal, start.isoformat())
     target = target_of(start)
     usual = target_of(start, with_only=False) if only else None  # without the change for this period
@@ -1132,7 +1138,7 @@ def period_goal_progress(
         state = "behind"
     streak = int(done >= target)
     for h in reversed(history):
-        if not h["hit"]:
+        if not h["hit"] or h.get("before_goal"):
             break
         streak += 1
     upcoming = [
@@ -1164,7 +1170,7 @@ def period_goal_progress(
         ],
         "state": state,
         "history": history,
-        "hits": sum(h["hit"] for h in history),
+        "hits": sum(h["hit"] and not h.get("before_goal") for h in history),
         "streak": streak,
     }
 

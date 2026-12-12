@@ -2506,7 +2506,8 @@ function periodGoalCard(g) {
     lines.push(`<b>${esc(t(`goals.left_${g.period}`, { value: v(g.target - g.done, 1), days: g.remaining_days + 1, n: g.remaining_days + 1 }))}</b>`);
     if (g.remaining_days > 0) lines.push(esc(t("goals.per_day", { value: v(g.need_per_day, 1) })));
   }
-  lines.push(esc(t(`goals.hits_${g.period}`, { hits: g.hits, n: g.history.length })) + (g.streak > 1 ? ` · ${esc(t(`goals.streak_${g.period}`, { n: g.streak }))}` : ""));
+  const counted = g.history.filter((h) => !h.before_goal).length; // periods since the goal was set
+  if (counted) lines.push(esc(t(`goals.hits_${g.period}`, { hits: g.hits, n: counted })) + (g.streak > 1 ? ` · ${esc(t(`goals.streak_${g.period}`, { n: g.streak }))}` : ""));
   const rules = [];
   if (g.only) rules.push(`${esc(t(`goals.only_${g.period}`, { value: goalValue(g.target, g, 1), usual: goalValue(g.usual, g, 1) }))} <button class="link" data-undo="${g.id}/${g.only.id}">${esc(t("goals.undo_only"))}</button>`);
   else if (g.rule?.mode === "auto") {

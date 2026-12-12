@@ -495,6 +495,7 @@ def test_yearly_goal_progress(tmp_path):
 
     past = stats.goal_progress(db, {**fixed, "year": 2025, "target": 150000}, today)
     assert past["state"] == "missed" and past["remaining_days"] == 0 and past["need_per_week"] is None
+    assert past["week_done"] == 0  # a past year has no "this week"
     # the last day of the year is not lost yet: what is left can still be run today
     new_years_eve = stats.goal_progress(db, {**fixed, "target": 220000}, date(2026, 12, 31))
     assert new_years_eve["state"] != "missed" and new_years_eve["open"]
@@ -629,6 +630,16 @@ def test_weekly_and_monthly_goal_progress(tmp_path):
     assert (
         week["history"][-2]["done"] == 6000 and week["hits"] == 2 and week["streak"] == 1
     )  # 5 Oct week hit too
+    # set on 18 November: the hit weeks before it are shown but not counted
+    set_late = stats.period_goal_progress(
+        db, {**goal, "period": "week", "beat_year": None, "created": "2026-11-18"}, today
+    )
+    assert set_late["history"][-1].get("before_goal") is None and set_late["history"][-2]["before_goal"]
+    assert set_late["hits"] == 1 and set_late["streak"] == 1
+    set_today = stats.period_goal_progress(
+        db, {**goal, "period": "week", "beat_year": None, "created": "2026-11-25"}, today
+    )
+    assert set_today["hits"] == 0 and set_today["streak"] == 0  # last week's 10 km was before the goal
     behind = stats.period_goal_progress(db, {**week, "target": 20000.0}, today)
     assert behind["state"] == "behind"  # 5 km < 20 × 2/7
     close = stats.period_goal_progress(db, {**week, "target": 14000.0}, today)
