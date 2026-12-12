@@ -92,6 +92,17 @@ def test_two_runs_on_one_day_take_one_activity_each(tmp_path):
     assert [[a["id"] for a in w["activities"]] for w in week["workouts"]] == [[501], [502]]
 
 
+def test_gym_counts_for_strength_not_for_cross_training(tmp_path):
+    db = Database(tmp_path / "t.db")
+    db.add_workouts([workout("2026-10-20", "cross", title="Bike"), workout("2026-10-20", "strength")])
+    db.upsert_activities(
+        [run(1, "2026-10-20", 0, "WeightTraining", hour=7), run(2, "2026-10-20", 20, "Ride", hour=18)]
+    )
+    week = stats.plan(db, today=TODAY)["weeks"][1]
+    took = {w["kind"]: [a["id"] for a in w["activities"]] for w in week["workouts"]}
+    assert took == {"cross": [502], "strength": [501]}
+
+
 def test_plan_today_for_the_dashboard(tmp_path):
     db = Database(tmp_path / "t.db")
     assert stats.plan_today(db, TODAY) is None

@@ -1389,10 +1389,12 @@ def _match(workouts: list[dict[str, Any]], acts: list[dict[str, Any]]) -> list[d
     """Gives each workout of a day the activities of its sport groups, one each in time order (the last
     workout of a kind takes what is left). Returns the activities no workout took."""
     left = list(acts)
-    for i, w in enumerate(workouts):
+    # the narrowest kinds choose first: a gym session goes to "strength", not to "cross" next to it
+    ordered = sorted(workouts, key=lambda w: len(KIND_GROUPS[w["kind"]]))
+    for i, w in enumerate(ordered):
         groups = KIND_GROUPS[w["kind"]]
         mine = [a for a in left if a["group"] in groups]
-        later = any(set(KIND_GROUPS[o["kind"]]) & set(groups) for o in workouts[i + 1 :])
+        later = any(set(KIND_GROUPS[o["kind"]]) & set(groups) for o in ordered[i + 1 :])
         w["activities"] = mine[:1] if later else mine
         left = [a for a in left if a not in w["activities"]]
     return left
