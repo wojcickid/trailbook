@@ -6,6 +6,34 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-12
+
+### Security
+- Security headers: a Content Security Policy on the page (only its own scripts), `nosniff`, frames
+  only from the same origin, referrer only to the same origin.
+
+### Fixed
+- Plan “run up to today” counts today's run only once it is done or skipped: the morning no longer shows
+  a shortfall of the whole run.
+- A week across New Year counts in the recap of the year it starts in only, not in both.
+- “Beat year X” compares the same calendar dates when one of the years is a leap year.
+- A late answer no longer draws over a newer view (quick navigation) or a newer activities filter (a
+  distance typed quickly); a request that fails shows a message with “Try again” instead of an empty
+  view.
+- Dates without a time (races, weigh-ins, periods) were shown a day early west of UTC.
+- Courses follow a changed sport of an activity.
+- Hits and streaks of weekly and monthly goals count from the period the goal was set in; earlier ones
+  stay in the chart (`before_goal` in the API). A yearly goal of a past year has no “this week”.
+- An imported route archive that turns out not to be a ZIP is dropped instead of being read again at
+  every start.
+- Database connections are closed after use.
+
+### Changed
+- Pure helpers of the frontend are in `static/format.js` and tested with `node --test` (new CI job);
+  a test checks that every text key of the app is in both translations.
+- Tests of migrations from databases made by released versions (one per schema version), Garmin's
+  paging and error mapping, upload limits and leaving demo for Strava.
+
 ## [0.28.0] - 2026-12-12
 
 ### Security
