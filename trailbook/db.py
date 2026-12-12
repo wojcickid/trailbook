@@ -28,6 +28,17 @@ ACTIVITY_COLUMNS = (
 )
 
 
+class _Connection(sqlite3.Connection):
+    """``with db.connect() as conn:`` commits (or rolls back) and also closes the connection; a plain
+    sqlite3 connection only commits and stays open until the garbage collector finds it."""
+
+    def __exit__(self, *exc):
+        try:
+            return super().__exit__(*exc)
+        finally:
+            self.close()
+
+
 class Database:
     def __init__(self, path: Path):
         self.path = path
@@ -35,9 +46,13 @@ class Database:
         self._migrate()
 
     def connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.path, timeout=10)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA journal_mode=WAL")
+        conn = sqlite3.connect(self.path, timeout=10, factory=_Connection)
+        try:
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA journal_mode=WAL")
+        except sqlite3.Error:  # e.g. not a database file: do not leave it open
+            conn.close()
+            raise
         return conn
 
     def _migrate(self) -> None:

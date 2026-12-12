@@ -7,7 +7,7 @@ import sqlite3
 import tempfile
 import time
 import zipfile
-from contextlib import asynccontextmanager, closing
+from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -144,7 +144,7 @@ def create_app(
     def healthz() -> JSONResponse:
         """Liveness check for Docker and reverse proxies: the database can be read."""
         try:
-            with closing(db.connect()) as conn:
+            with db.connect() as conn:
                 conn.execute("SELECT count(*) FROM activities").fetchone()
                 conn.execute("SELECT count(*) FROM settings").fetchone()
         except sqlite3.Error as exc:
