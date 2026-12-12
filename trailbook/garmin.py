@@ -281,7 +281,7 @@ def route_from_original(data: bytes) -> str | None:
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         for name in archive.namelist():
             if name.lower().endswith((".fit", ".gpx", ".tcx")):
-                return tracks.polyline_from_file(name, archive.read(name))
+                return tracks.polyline_from_file(name, tracks.read_member(archive, name))
     return None
 
 
@@ -448,7 +448,8 @@ class GarminSync:
             self.state.added = sum(r["id"] not in known for r in rows)
             if rows:
                 last_day = max(r["start_date_local"] for r in rows)[:10]
-                self.state.replaced = self.db.replace_manual(last_day, sports.group_of)["removed"]
+                added = [r["id"] for r in rows if r["id"] not in known]
+                self.state.replaced = self.db.replace_manual(last_day, sports.group_of, added)["removed"]
             self._fetch_weights(client)
             self._fill_raw(client)
             self._fetch_routes(client)

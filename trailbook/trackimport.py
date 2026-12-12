@@ -86,7 +86,7 @@ class TrackImporter:
                     member = members.get(name) or by_base.get(name.rsplit("/", 1)[-1])
                     if member:
                         try:
-                            line = tracks.polyline_from_file(member, archive.read(member))
+                            line = tracks.polyline_from_file(member, tracks.read_member(archive, member))
                         except tracks.TrackError as exc:
                             log.info("Skipping route: %s", exc)
                             line = None

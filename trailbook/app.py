@@ -16,8 +16,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.openapi.docs import get_swagger_ui_html
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -42,6 +43,7 @@ THEMES = (
 NAV_VIEWS = ("dashboard", "activities", "plan", "map", "courses", "records", "settings")
 DASHBOARD_BLOCKS = ("summary", "plan", "load", "goals", "weight", "weekly", "calendar")
 STATE_TTL = 600  # seconds an OAuth "state" stays valid
+WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 MAX_UPLOAD = 4 * 1024**3  # the Strava export with all activity files can be large
 
 API_TAGS = {
@@ -107,6 +109,20 @@ def create_app(
         redoc_url=None,
     )
     app.add_middleware(GZipMiddleware, minimum_size=2000)  # the heatmap sends thousands of routes
+    if config.allowed_hosts:
+        # the Docker health check calls 127.0.0.1
+        hosts = sorted({*config.allowed_hosts, "localhost", "127.0.0.1"})
+        app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)
+
+    @app.middleware("http")
+    async def same_origin_writes(request: Request, call_next):
+        # There is no login, so a page from another site open in a browser at home must not be able to
+        # change data here (a hidden form posting to /api/reset). Clients that are not browsers (Home
+        # Assistant, curl) send neither header and are let through.
+        if request.method in WRITE_METHODS and _cross_site(request, config.public_url):
+            return JSONResponse({"detail": {"code": "cross_site"}}, status_code=403)
+        return await call_next(request)
+
     app.state.db, app.state.syncer, app.state.config, app.state.importer = db, syncer, config, importer
     app.state.garmin, app.state.plan_sender = garmin_sync, plan_sender
 
@@ -319,7 +335,7 @@ def create_app(
             replaced = {"removed": 0, "races_moved": 0}
             if rows:
                 last_day = max(r["start_date_local"] for r in rows)[:10]
-                replaced = db.replace_manual(last_day, sports.group_of)
+                replaced = db.replace_manual(last_day, sports.group_of, (r["id"] for r in rows))
             # route files are read in the background; the ZIP is kept until that is done
             files = {r["id"]: r["_file"] for r in rows if r.get("_file")}
             if files and zipfile.is_zipfile(upload):
@@ -1000,6 +1016,21 @@ def create_app(
         return HTMLResponse(page.replace("{{theme}}", theme), headers={"Cache-Control": "no-cache"})
 
     return app
+
+
+def _cross_site(request: Request, public_url: str | None) -> bool:
+    """Whether a browser sent this request from a page of another site (or another subdomain)."""
+    fetch_site = request.headers.get("sec-fetch-site")
+    if fetch_site:  # set by every current browser and impossible for a page to forge
+        return fetch_site not in ("same-origin", "none")
+    origin = request.headers.get("origin")
+    if not origin:
+        return False
+    netloc = urlparse(origin).netloc.lower()
+    own = {request.headers.get("host", "").lower()}
+    if public_url:
+        own.add(urlparse(public_url).netloc.lower())
+    return not netloc or netloc not in own
 
 
 def _enter_demo(db: Database) -> None:

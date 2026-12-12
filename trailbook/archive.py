@@ -28,6 +28,10 @@ SOURCE = "archive"
 REQUIRED = ("Activity ID", "Activity Date", "Activity Type")
 
 
+# activities.csv: about 1.5 KB a row, so 64 MB is some 40 000 activities
+MAX_CSV = 64 * 1024**2
+
+
 class ArchiveError(Exception):
     """The file is not a Strava export Trailbook understands. ``detail`` helps to adapt the parser."""
 
@@ -165,7 +169,10 @@ def _number(text: str | None) -> float | None:
 def read_csv(data: bytes, tz: ZoneInfo) -> list[dict[str, Any]]:
     """Rows of ``activities.csv`` as rows of the ``activities`` table."""
     text = data.decode("utf-8-sig", errors="replace")
-    rows = list(csv.reader(io.StringIO(text)))
+    try:
+        rows = list(csv.reader(io.StringIO(text)))
+    except csv.Error as exc:  # e.g. a field over the csv module's limit
+        raise ArchiveError("row", str(exc)) from exc
     if not rows:
         raise ArchiveError("empty")
     header = [h.strip() for h in rows[0]]
@@ -240,5 +247,12 @@ def read_file(path: Path, tz: ZoneInfo) -> list[dict[str, Any]]:
             names = [n for n in archive.namelist() if n.lower().rsplit("/", 1)[-1] == "activities.csv"]
             if not names:
                 raise ArchiveError("no_csv")
-            return read_csv(archive.read(min(names, key=len)), tz)
-    return read_csv(path.read_bytes(), tz)
+            with archive.open(min(names, key=len)) as member:
+                data = member.read(MAX_CSV + 1)
+    else:
+        if path.stat().st_size > MAX_CSV:
+            raise ArchiveError("too_large")
+        data = path.read_bytes()
+    if len(data) > MAX_CSV:  # unpacked; a small ZIP may hold a huge file
+        raise ArchiveError("too_large")
+    return read_csv(data, tz)

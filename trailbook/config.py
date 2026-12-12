@@ -20,6 +20,8 @@ class Config:
     map_attribution: str = (
         '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
     )
+    # host names the server answers to (protection against DNS rebinding); empty = any
+    allowed_hosts: tuple[str, ...] = ()
 
     @property
     def db_path(self) -> Path:
@@ -36,4 +38,9 @@ class Config:
             name=os.environ.get("TRAILBOOK_NAME", "").strip()[:40] or cls.name,
             map_tiles=os.environ.get("TRAILBOOK_MAP_TILES", "").strip() or cls.map_tiles,
             map_attribution=os.environ.get("TRAILBOOK_MAP_ATTRIBUTION", "").strip() or cls.map_attribution,
+            allowed_hosts=tuple(
+                host.strip().lower()
+                for host in os.environ.get("TRAILBOOK_ALLOWED_HOSTS", "").split(",")
+                if host.strip()
+            ),
         )

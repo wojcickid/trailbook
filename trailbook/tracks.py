@@ -5,11 +5,11 @@ each route is simplified (Douglas–Peucker, a few metres) and stored as an enco
 compact format the Strava API uses for ``map.summary_polyline``.
 """
 
-import gzip
 import io
 import math
 import struct
 import xml.etree.ElementTree as ET
+import zlib
 from collections.abc import Iterable
 
 import fitdecode
@@ -18,10 +18,36 @@ Point = tuple[float, float]  # (latitude, longitude) in degrees
 
 SEMICIRCLES = 180 / 2**31  # FIT stores coordinates as signed 32-bit "semicircles"
 TOLERANCE_M = 5.0  # simplification tolerance; small enough that streets keep their shape
+# One activity file, unpacked. A 100 km run recorded every second is ~30 MB of GPX; a file that unpacks
+# to more is a "ZIP bomb" that would fill the memory.
+MAX_FILE = 64 * 1024**2
 
 
 class TrackError(Exception):
     """The file is not a route Trailbook can read (unknown format, broken file)."""
+
+
+def gunzip(data: bytes, limit: int | None = None) -> bytes:
+    """Unpacks gzip data, refusing more than ``limit`` (default MAX_FILE) bytes of output."""
+    limit = limit or MAX_FILE
+    unpacker = zlib.decompressobj(wbits=31)
+    try:
+        out = unpacker.decompress(data, limit + 1)
+    except zlib.error as exc:
+        raise TrackError(f"broken gzip: {exc}") from exc
+    if len(out) > limit:
+        raise TrackError("file too large when unpacked")
+    return out
+
+
+def read_member(archive, name: str, limit: int | None = None) -> bytes:
+    """One file of a ZIP, refusing more than ``limit`` (default MAX_FILE) bytes, whatever its header says."""
+    limit = limit or MAX_FILE
+    with archive.open(name) as member:
+        data = member.read(limit + 1)
+    if len(data) > limit:
+        raise TrackError(f"{name}: file too large when unpacked")
+    return data
 
 
 # --- reading -----------------------------------------------------------------------------------
@@ -146,7 +172,7 @@ def read_points(filename: str, data: bytes) -> list[Point]:
     """All valid points of an activity file; the format is taken from the file name."""
     name = filename.lower()
     if name.endswith(".gz"):
-        data, name = gzip.decompress(data), name[:-3]
+        data, name = gunzip(data), name[:-3]
     try:
         if name.endswith(".gpx"):
             points = _gpx(data)
