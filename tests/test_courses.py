@@ -85,3 +85,6 @@ def test_cache_follows_new_routes(tmp_path):
     assert courses.courses(db, "run")["index"] == 1
     db.upsert_activities([act(3, "2026-01-03", loop(8)), act(4, "2026-01-04", loop(8, jitter_m=5))])
     assert courses.courses(db, "run")["index"] == 2
+    with db.connect() as conn:  # the newer course turns out to be hikes (Garmin refreshes the sport)
+        conn.execute("UPDATE activities SET sport_type = 'Hike' WHERE id IN (3, 4)")
+    assert courses.courses(db, "run")["index"] == 1

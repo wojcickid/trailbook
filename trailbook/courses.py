@@ -165,7 +165,9 @@ def _fingerprint(db: Database) -> tuple:
     with db.connect() as conn:
         return tuple(
             conn.execute(
-                "SELECT COUNT(*), MAX(id), TOTAL(LENGTH(summary_polyline)), MAX(start_date_local) "
+                "SELECT COUNT(*), MAX(id), TOTAL(LENGTH(summary_polyline)), MAX(start_date_local), "
+                # a changed sport (Run → Hike) moves an activity to another group of courses
+                "TOTAL(id * (LENGTH(sport_type) * 1000 + unicode(sport_type))) "
                 "FROM activities WHERE summary_polyline IS NOT NULL AND summary_polyline != ''"
             ).fetchone()
         )
