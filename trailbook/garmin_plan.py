@@ -501,7 +501,19 @@ class PlanSender:
         if garmin_id is None:
             garmin_id = int(client.upload_workout(workout))
             self.db.set_garmin_template(template, garmin_id)
-        schedule = int(client.schedule_workout(garmin_id, w["date"]))
+            schedule = int(client.schedule_workout(garmin_id, w["date"]))
+        else:
+            try:
+                schedule = int(client.schedule_workout(garmin_id, w["date"]))
+            except GarminError as error:
+                if error.code in STOPPING:
+                    raise
+                # the template may have been deleted in Garmin Connect: upload it again, once
+                log.info("Garmin plan: template %s not usable (%s), uploading it again", garmin_id, error)
+                self.db.delete_garmin_template(template)
+                garmin_id = int(client.upload_workout(workout))
+                self.db.set_garmin_template(template, garmin_id)
+                schedule = int(client.schedule_workout(garmin_id, w["date"]))
         self.db.set_garmin_sent(workout_id, schedule, sent)
         self.state.sent += 1
         if w["garmin_sent"]:

@@ -55,6 +55,7 @@ class FakeGarmin:
     library: dict[int, dict[str, Any]] = {}  # workouts (templates) by id
     calendar: dict[int, tuple[int, str]] = {}  # entries: id → (workout id, day)
     fail_on: dict[str, str] = {}  # method → error code it raises (every time)
+    bad_files: dict[int, Any] = {}  # activity id → exception or bytes original_file gives instead
 
     def __init__(self, token_dir):
         self.token_dir = token_dir
@@ -92,7 +93,10 @@ class FakeGarmin:
 
     def original_file(self, activity_id):
         FakeGarmin.calls.append(("file", activity_id))
-        return fit_zip()
+        bad = FakeGarmin.bad_files.get(activity_id)
+        if isinstance(bad, Exception):
+            raise bad
+        return bad if bad is not None else fit_zip()
 
     def forget(self):
         FakeGarmin.calls.append(("forget",))
@@ -110,7 +114,8 @@ class FakeGarmin:
 
     def schedule_workout(self, workout_id, day):
         self._check("schedule")
-        assert workout_id in FakeGarmin.library
+        if workout_id not in FakeGarmin.library:  # deleted in Garmin Connect
+            raise garmin.GarminError("404 workout not found")
         entry = 800 + len(FakeGarmin.calls)
         FakeGarmin.calendar[entry] = (workout_id, day)
         return entry
@@ -130,6 +135,7 @@ def fake_garmin():
     FakeGarmin.items, FakeGarmin.needs_code, FakeGarmin.fail, FakeGarmin.calls = [], False, None, []
     FakeGarmin.weights = []
     FakeGarmin.library, FakeGarmin.calendar, FakeGarmin.fail_on = {}, {}, {}
+    FakeGarmin.bad_files = {}
     return FakeGarmin
 
 
@@ -357,3 +363,23 @@ def test_weigh_ins_whole_history_then_recent_days(gclient, app, fake_garmin):
     assert [r["weight"] for r in app.state.db.weights()] == [80, 78.2, 77.9]
     assert gclient.get("/api/status").json()["garmin"]["weights"] == 1
     assert garmin.to_weight({"samplePk": 5, "calendarDate": day(0), "weight": None}) is None
+
+
+def test_one_bad_route_does_not_stop_the_others(gclient, app, fake_garmin):
+    connect(gclient)
+    fake_garmin.items = [summary(i, f"2026-10-1{i}T09:00:00") for i in (1, 2, 3, 4)]
+    fake_garmin.bad_files = {
+        9001: garmin.GarminError("500 server error"),  # tried again next time
+        9002: b"PK\x03\x04 broken",  # not a ZIP: no route, not asked again
+        9003: b"\x00" * 50,  # a FIT file the reader cannot parse
+    }
+    app.state.garmin.run_once()
+    assert app.state.garmin.state.error is None
+    assert gclient.get(f"/api/activity/{garmin.ID_BASE + 9004}").json()["summary_polyline"]
+    skipped = set(app.state.db.get("garmin_no_route"))
+    assert garmin.ID_BASE + 9001 not in skipped and garmin.ID_BASE + 9002 in skipped
+
+    fake_garmin.bad_files = {9001: garmin.GarminError("slow down", "rate_limited")}
+    fake_garmin.calls.clear()
+    app.state.garmin.run_once()
+    assert app.state.garmin.state.error_code == "rate_limited"  # this one does stop the run

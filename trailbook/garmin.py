@@ -554,10 +554,18 @@ class GarminSync:
                 break
             try:
                 line = route_from_original(client.original_file(activity_id - ID_BASE))
-            except tracks.TrackError as exc:
+            except GarminError as exc:
+                if exc.code in ("rate_limited", "login", "expired", "unavailable"):
+                    raise
+                # one file Garmin does not give (or a network hiccup) must not stop the others;
+                # it is tried again next time
+                log.info("Route of %s not downloaded: %s", activity_id, exc)
+                continue
+            except (tracks.TrackError, zipfile.BadZipFile) as exc:
                 log.info("No route for %s: %s", activity_id, exc)
                 line = None
-            except zipfile.BadZipFile:
+            except Exception:  # a file the readers choke on: skipped for good, the rest go on
+                log.exception("Route of %s not readable", activity_id)
                 line = None
             if line:
                 self.db.set_polylines([(line, activity_id)])

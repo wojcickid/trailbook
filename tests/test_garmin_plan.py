@@ -278,3 +278,17 @@ def test_entry_already_gone_from_garmin(gclient, sender, fake_garmin):  # noqa: 
     gclient.post("/api/plan/garmin", json={"ids": [w["id"]], "again": True})
     sender.wait()
     assert plan(gclient)["A"]["garmin"] == "sent" and len(fake_garmin.calendar) == 1
+
+
+def test_template_deleted_in_garmin_connect_is_uploaded_again(gclient, sender, fake_garmin):  # noqa: F811
+    connect(gclient)
+    add(gclient, run("2026-10-22"), run("2026-10-24"))
+    gclient.post("/api/plan/garmin", json={})
+    sender.wait()
+    assert len(fake_garmin.library) == 1 and len(fake_garmin.calendar) == 2
+    fake_garmin.library.clear()  # the user deleted the workout in Garmin Connect
+    gclient.post("/api/plan/garmin", json={"again": True})
+    sender.wait()
+    status = gclient.get("/api/status").json()["garmin"]["plan"]
+    assert status["failed"] == 0 and status["error"] is None
+    assert len(fake_garmin.library) == 1 and len(fake_garmin.calendar) == 2
