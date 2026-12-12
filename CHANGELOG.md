@@ -6,6 +6,37 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-12
+
+### Security
+- Changes sent from a page of another site open in the browser (a hidden form posting to
+  `/api/reset`, `/api/import` or `/api/setup/demo`) are refused with 403: POST, PUT, PATCH and DELETE
+  must come from Trailbook's own page (`Sec-Fetch-Site`, or `Origin` for older browsers). Scripts that
+  send neither header, such as Home Assistant or curl, work as before.
+- Optional `TRAILBOOK_ALLOWED_HOSTS`: the host names and IP addresses the server answers to, against
+  DNS rebinding.
+- An imported archive whose `activities.csv` or route files unpack to more than 64 MB is refused
+  (ZIP and gzip bombs); a CSV field too long for the reader is a clear error instead of a crash.
+
+### Fixed
+- An archive import or a Garmin fetch no longer deletes every activity added by hand up to its last
+  day: only one that a newly added activity of the same day, sport group and a similar distance
+  replaces. A run added by hand on Saturday stays when Garmin records a walk on Sunday.
+- Days, weeks and years change at local midnight: `TZ` in Compose (e.g. `TZ=Europe/Warsaw` in `.env`).
+  Without it the container lived in UTC, and on 1 January after midnight the new year's page was
+  missing.
+- Pace rounded up to a whole minute was shown a minute too fast (4:59.7 /km as “4:00”).
+- A yearly goal is not “missed” on 31 December while the day lasts, and the pace needed for the rest of
+  the year counts today.
+- A gym session counts for planned strength training, not for cross training planned the same day.
+- Garmin: a plan workout whose template was deleted in Garmin Connect is uploaded again instead of
+  staying in an error; a route Garmin fails to give no longer stops the fetch of the others.
+- `/healthz` reads the database and answers 503 when it cannot.
+- An automatic goal rounds halves up (11 250 m → 11 500 m).
+
+### Changed
+- The tests pass on pytest 9.2, around New Year and in any order; pytest is pinned below 10.
+
 ## [0.27.0] - 2026-12-03
 
 ### Added
