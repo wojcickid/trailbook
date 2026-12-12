@@ -99,3 +99,13 @@ def test_gzip_and_zip_bombs_in_route_files_are_refused(monkeypatch):
         z.writestr("a.gpx", b" " * 100_000)
     with zipfile.ZipFile(buffer) as z, pytest.raises(tracks.TrackError):
         tracks.read_member(z, "a.gpx")
+
+
+def test_health_check_fails_when_the_database_is_broken(client, tmp_path):
+    assert client.get("/healthz").status_code == 200
+    db_file = tmp_path / "trailbook.db"
+    for suffix in ("-wal", "-shm"):
+        (tmp_path / f"trailbook.db{suffix}").unlink(missing_ok=True)
+    db_file.write_bytes(b"this is not a database" * 100)
+    response = client.get("/healthz")
+    assert response.status_code == 503 and response.json()["error"] == "database"

@@ -3,10 +3,11 @@
 import html
 import logging
 import secrets
+import sqlite3
 import tempfile
 import time
 import zipfile
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -133,9 +134,16 @@ def create_app(
     # --- status and settings ------------------------------------------------------------------
 
     @app.get("/healthz")
-    def healthz() -> dict[str, str]:
-        """Liveness check for Docker and reverse proxies."""
-        return {"status": "ok"}
+    def healthz() -> JSONResponse:
+        """Liveness check for Docker and reverse proxies: the database can be read."""
+        try:
+            with closing(db.connect()) as conn:
+                conn.execute("SELECT count(*) FROM activities").fetchone()
+                conn.execute("SELECT count(*) FROM settings").fetchone()
+        except sqlite3.Error as exc:
+            log.error("Health check: database not readable: %s", exc)
+            return JSONResponse({"status": "error", "error": "database"}, status_code=503)
+        return JSONResponse({"status": "ok"})
 
     @app.get("/api/status")
     def status(request: Request) -> dict[str, Any]:
