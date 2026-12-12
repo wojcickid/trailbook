@@ -77,8 +77,10 @@ function pace(metres, seconds, sport, group) {
   const per = units === "imperial" ? seconds / (metres / 1000 / KM_PER_MI) : seconds / (metres / 1000);
   return `${mmss(per)} /${units === "imperial" ? "mi" : "km"}`;
 }
-const date = (iso, opts = { day: "numeric", month: "short", year: "numeric" }) => new Date(iso).toLocaleDateString(lang, opts);
-const dateTime = (iso) => new Date(iso).toLocaleString(lang, { weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+// "YYYY-MM-DD" alone is read by new Date() as UTC midnight, the day before west of Greenwich: local midnight
+const asDate = (iso) => new Date(/^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso}T00:00` : iso);
+const date = (iso, opts = { day: "numeric", month: "short", year: "numeric" }) => asDate(iso).toLocaleDateString(lang, opts);
+const dateTime = (iso) => asDate(iso).toLocaleString(lang, { weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 const SPORT_ICON = {
   Run: "🏃", TrailRun: "⛰️", VirtualRun: "🏃", Walk: "🚶", Hike: "🥾", Swim: "🏊", Ride: "🚴", MountainBikeRide: "🚵",
   GravelRide: "🚴", EBikeRide: "🚴", EMountainBikeRide: "🚵", VirtualRide: "🚴", WeightTraining: "🏋️", Workout: "💪",
@@ -430,7 +432,7 @@ function renderSetup(notice) {
 // finished one. ``since`` is the first day of the period compared with.
 const TO_DATE = { week: "WTD", month: "MTD", year: "YTD" };
 function periodName(kind, iso) {
-  const d = new Date(iso);
+  const d = asDate(iso);
   if (kind === "year") return String(d.getFullYear());
   if (kind === "month") return d.toLocaleDateString(lang, { month: "short", year: "numeric" });
   const e = new Date(d); e.setDate(e.getDate() + 6);
@@ -2863,20 +2865,20 @@ async function renderWeight() {
 // the day's weigh-ins as dots, their 7-day average as a line
 function drawWeightChart(el, days, metric, goal) {
   const pts = days.filter((d) => d[metric]).map((d, i, all) => {
-    const from = new Date(d.date).getTime() - 6 * 864e5; // the same 7-day average as the weight's trend
-    const win = all.slice(0, i + 1).filter((x) => new Date(x.date).getTime() >= from);
+    const from = asDate(d.date).getTime() - 6 * 864e5; // the same 7-day average as the weight's trend
+    const win = all.slice(0, i + 1).filter((x) => asDate(x.date).getTime() >= from);
     return { ...d, avg: win.reduce((s, x) => s + x[metric], 0) / win.length };
   });
   if (pts.length < 2) { el.innerHTML = `<p class="muted">${esc(t("weight.few"))}</p>`; return; }
   const conv = (v) => (metric !== "body_fat" && units === "imperial" ? v * 2.20462 : v);
   const W = Math.max(300, el.clientWidth), H = 220, L = 40, R = 8, T = 12, B = 22;
   const withGoal = metric === "weight" && goal && goal.current !== null;
-  const t0 = new Date(pts[0].date).getTime();
-  const t1 = Math.max(new Date(pts.at(-1).date).getTime(), withGoal && goal.by ? new Date(goal.by).getTime() : 0) || t0 + 1;
+  const t0 = asDate(pts[0].date).getTime();
+  const t1 = Math.max(asDate(pts.at(-1).date).getTime(), withGoal && goal.by ? asDate(goal.by).getTime() : 0) || t0 + 1;
   const vals = [...pts.flatMap((d) => [conv(d[metric]), conv(d.avg)]), ...(withGoal ? [conv(goal.target)] : [])];
   let lo = Math.min(...vals), hi = Math.max(...vals);
   const pad = Math.max(0.5, (hi - lo) * 0.1); lo -= pad; hi += pad;
-  const X = (iso) => L + ((new Date(iso).getTime() - t0) / (t1 - t0 || 1)) * (W - L - R);
+  const X = (iso) => L + ((asDate(iso).getTime() - t0) / (t1 - t0 || 1)) * (W - L - R);
   const Y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
   const step = [0.5, 1, 2, 5, 10, 20].find((s) => (hi - lo) / s <= 5) || 50;
   const ticks = []; for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) ticks.push(v);
