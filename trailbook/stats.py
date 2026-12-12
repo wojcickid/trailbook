@@ -935,7 +935,9 @@ def goal_progress(db: Database, goal: dict[str, Any], today: date | None = None)
     # day index of today within the goal's year: -1 before it starts, days - 1 once it is over
     day = min(max((today - first).days, -1), days - 1)
     done = cumulative[day] if day >= 0 else 0.0
-    remaining_days = days - 1 - day
+    remaining_days = days - 1 - day  # after today
+    is_open = today <= last  # today still counts, the last day of the year included
+    days_to_go = remaining_days + 1 if is_open and day >= 0 else remaining_days
     left = max(0.0, target - done)
 
     # recent pace: the median of the last 8 seven-day stretches, so one long race does not inflate it
@@ -964,7 +966,7 @@ def goal_progress(db: Database, goal: dict[str, Any], today: date | None = None)
     projection = done + week_pace * remaining_days / 7
     if done >= target > 0:
         state = "done"
-    elif remaining_days == 0:
+    elif not is_open:
         state = "missed"
     elif projection >= target:
         state = "on_track"
@@ -981,7 +983,8 @@ def goal_progress(db: Database, goal: dict[str, Any], today: date | None = None)
         "plan_today": target * (day + 1) / days if day >= 0 else 0.0,
         "beat_today": beat[min(day, len(beat) - 1)] if beat and day >= 0 else None,
         "remaining_days": remaining_days,
-        "need_per_week": left * 7 / remaining_days if remaining_days else None,
+        "need_per_week": left * 7 / days_to_go if days_to_go else None,
+        "open": is_open,
         "week_pace": week_pace,
         "week_done": done - before if first <= monday <= today else 0.0,
         "week_need": week_need,

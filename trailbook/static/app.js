@@ -2551,7 +2551,7 @@ function drawPeriodChart(el, g) {
 function goalCard(g) {
   if (g.period && g.period !== "year") return periodGoalCard(g);
   const v = (x, digits = 0) => goalValue(Math.abs(x), g, digits);
-  const running = g.day >= 0 && g.remaining_days > 0;
+  const running = g.day >= 0 && (g.open ?? g.remaining_days > 0);
   const lines = [];
   if (g.day < 0) lines.push(esc(t("goals.not_started")));
   if (running && g.state !== "done") {
@@ -2559,7 +2559,7 @@ function goalCard(g) {
     let line = esc(t(vsPlan < 0 ? "goals.behind_plan" : "goals.ahead_plan", { value: v(vsPlan) }));
     if (g.beat_today !== null) line += ` · ${esc(t(g.done < g.beat_today ? "goals.behind_year" : "goals.ahead_year", { value: v(g.done - g.beat_today), year: g.beat_year }))}`;
     lines.push(line);
-    lines.push(`<b>${esc(t("goals.need", { value: v(g.need_per_week, 1), days: g.remaining_days }))}</b>`);
+    lines.push(`<b>${esc(t("goals.need", { value: v(g.need_per_week, 1), days: g.remaining_days + 1 }))}</b>`);
     const gap = g.projection - g.target;
     lines.push(`${esc(t("goals.projection", { pace: v(g.week_pace, 1), value: v(g.projection) }))} → ${esc(t(gap < 0 ? "goals.short" : "goals.spare", { value: v(gap) }))}`);
   }

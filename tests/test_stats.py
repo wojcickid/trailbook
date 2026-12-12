@@ -463,7 +463,7 @@ def test_yearly_goal_progress(tmp_path):
     )
     assert fixed["done"] == 215000 and fixed["day"] == 283 and fixed["remaining_days"] == 81
     assert fixed["plan_today"] == pytest.approx(400000 * 284 / 365)
-    assert fixed["need_per_week"] == pytest.approx(185000 * 7 / 81)
+    assert fixed["need_per_week"] == pytest.approx(185000 * 7 / 82)  # today still counts
     assert (
         fixed["week_pace"] == 10000
     )  # median of [5, 100, 10, 10, 10, 10, 10, 10] km: the race does not count
@@ -495,6 +495,10 @@ def test_yearly_goal_progress(tmp_path):
 
     past = stats.goal_progress(db, {**fixed, "year": 2025, "target": 150000}, today)
     assert past["state"] == "missed" and past["remaining_days"] == 0 and past["need_per_week"] is None
+    # the last day of the year is not lost yet: what is left can still be run today
+    new_years_eve = stats.goal_progress(db, {**fixed, "target": 220000}, date(2026, 12, 31))
+    assert new_years_eve["state"] != "missed" and new_years_eve["open"]
+    assert new_years_eve["need_per_week"] == pytest.approx((220000 - new_years_eve["done"]) * 7)
     future = stats.goal_progress(db, {**fixed, "year": 2027}, today)
     assert future["done"] == 0 and future["day"] == -1 and future["cumulative"] == []
 
