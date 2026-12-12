@@ -20,7 +20,8 @@ def strava_activity(i: int, days_ago: float, km: float = 10.0, sport: str = "Run
         "name": f"Run {i}",
         "sport_type": sport,
         "start_date": start.strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "start_date_local": (start + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        # the machine's local time, the same clock date.today() uses: no day (or year) apart at midnight
+        "start_date_local": start.astimezone().strftime("%Y-%m-%dT%H:%M:%SZ"),
         "distance": km * 1000,
         "moving_time": int(km * 330),
         "elapsed_time": int(km * 340),

@@ -80,6 +80,7 @@ def tcx_file(points) -> bytes:
         ("a.fit", fit_file(ROUTE)),
         ("a.fit.gz", gzip.compress(fit_file(ROUTE))),
     ],
+    ids=["gpx", "tcx.gz", "fit", "fit.gz"],  # not the bytes: gzip has a time stamp (pytest-xdist)
 )
 def test_reads_all_route_formats(name, data):
     points = tracks.read_points(name, data)
@@ -133,7 +134,8 @@ def test_import_reads_routes_in_the_background(client):
 
 def test_fast_fit_reader_matches_the_full_decoder():
     data = fit_file(ROUTE)
-    assert tracks._fit_fast(data) == pytest.approx(tracks._fit_full(data))  # same points, faster
+    fast, full = tracks._fit_fast(data), tracks._fit_full(data)  # same points, faster
+    assert len(fast) == len(full) and all(a == pytest.approx(b) for a, b in zip(fast, full, strict=True))
     with pytest.raises(ValueError):
         tracks._fit_fast(b"not a fit file at all")
     with pytest.raises(tracks.TrackError):  # unreadable even for the full decoder: skipped, not a crash

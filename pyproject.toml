@@ -24,7 +24,7 @@ garmin = [
     "garminconnect>=0.3.19",
 ]
 dev = [
-    "pytest>=8",
+    "pytest>=8,<10",
     "ruff>=0.6",
 ]
 

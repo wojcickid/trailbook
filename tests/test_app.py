@@ -103,7 +103,9 @@ def test_demo_mode(client):
     s = client.get("/api/status").json()
     assert s["mode"] == "demo" and s["activities"] > 300
     dash = client.get("/api/dashboard").json()
-    assert dash["recent"] and dash["year"]["current"]["count"] > 0 and len(dash["weekly"]) == 12
+    early_january = date.today().timetuple().tm_yday <= 7  # the demo may have no run this year yet
+    assert dash["recent"] and len(dash["weekly"]) == 12
+    assert dash["year"]["current"]["count"] > 0 or early_january
     client.post("/api/reset")
     assert client.get("/api/status").json()["mode"] == "setup"
 
@@ -242,7 +244,7 @@ def test_period_endpoint(client):
     assert client.get("/api/period?anchor=not-a-date").status_code == 400
 
 
-def test_inactive_application_is_reported(client, fake_strava):
+def test_inactive_application_is_reported(client, fake_strava, monkeypatch):
     from trailbook.strava import AppInactive
 
     connect(client)
@@ -250,11 +252,8 @@ def test_inactive_application_is_reported(client, fake_strava):
     def inactive(*args, **kwargs):
         raise AppInactive("inactive")
 
-    fake_strava.list_activities = inactive
-    try:
-        client.app.state.syncer.run_once()
-    finally:
-        del fake_strava.list_activities
+    monkeypatch.setattr(fake_strava, "list_activities", inactive)
+    client.app.state.syncer.run_once()
     sync = client.get("/api/status").json()["sync"]
     assert sync["error_code"] == "inactive"
     # after disconnecting, the old error is gone (it would otherwise show next to an imported archive)
@@ -302,7 +301,8 @@ def test_calendar_and_year_endpoints(client):
     assert client.get("/api/calendar?start=2026-02-01&end=2026-01-01").status_code == 400
     year = date.today().year
     y = client.get(f"/api/year/{year}").json()
-    assert y["year"] == year and y["running"] and y["total"]["count"] > 0
+    early_january = date.today().timetuple().tm_yday <= 7  # the demo may have no run this year yet
+    assert y["year"] == year and y["running"] and (y["total"]["count"] > 0 or early_january)
     assert client.get(f"/api/year/{year + 1}").status_code == 404
     assert client.get("/api/year/all").json()["year"] is None
     assert client.get("/api/year/nonsense").status_code == 404
