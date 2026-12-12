@@ -100,6 +100,10 @@ class TrackImporter:
             self.db.set_polylines(batch)
             self.zip_path.unlink(missing_ok=True)
             self.list_path.unlink(missing_ok=True)
+        except zipfile.BadZipFile:  # it will not get better: not tried again at every start
+            log.exception("Reading routes failed: the archive is broken")
+            self.zip_path.unlink(missing_ok=True)
+            self.list_path.unlink(missing_ok=True)
         except Exception:  # a broken archive must not take the app down; the job just ends
             log.exception("Reading routes failed")
         finally:
