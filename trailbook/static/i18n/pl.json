@@ -30,6 +30,8 @@
   "error.scope": "Trailbook potrzebuje zgody na odczyt aktywności. Połącz ponownie i zostaw to pole zaznaczone.",
   "error.token": "Strava nie przyjęła danych aplikacji. Sprawdź Client ID, Client Secret i Callback Domain.",
   "error.no_app": "Najpierw zapisz dane aplikacji.",
+  "error.load": "Nie udało się wczytać danych.",
+  "error.retry": "Spróbuj ponownie",
   "error.offline": "Brak połączenia z serwerem Trailbook.",
   "sync.running": "Pobieranie aktywności ze Stravy… {n}",
   "sync.waiting": "Osiągnięto limit zapytań Stravy – dalej o {time}. Pobrano dotąd: {n}.",

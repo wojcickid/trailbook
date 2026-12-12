@@ -30,6 +30,8 @@
   "error.scope": "Trailbook needs permission to read your activities. Please connect again and keep that box checked.",
   "error.token": "Strava did not accept the application details. Check the Client ID, Client Secret and Callback Domain.",
   "error.no_app": "Save the application details first.",
+  "error.load": "Could not load the data.",
+  "error.retry": "Try again",
   "error.offline": "Cannot reach the Trailbook server.",
   "sync.running": "Downloading activities from Strava… {n}",
   "sync.waiting": "Strava rate limit reached – continuing at {time}. {n} downloaded so far.",

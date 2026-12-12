@@ -119,6 +119,17 @@ async function api(method, url, body) {
   return res.json();
 }
 
+// Data for the view on screen. When the user moves on (or changes a filter) before it arrives, it is
+// dropped instead of drawn over the newer view: the request rejects with { stale: true }, which nobody
+// reports.
+let navSeq = 0;
+async function viewApi(url, seq = navSeq) {
+  const data = await api("GET", url);
+  if (seq !== navSeq) throw Object.assign(new Error("stale"), { stale: true });
+  return data;
+}
+window.addEventListener("unhandledrejection", (e) => { if (e.reason?.stale) e.preventDefault(); });
+
 // ---------- release notes, opened from the version (sidebar, Settings) ----------
 
 // CHANGELOG.md (Keep a Changelog): "## [version] - date", "### Added", "- " items with indented continuation
@@ -209,8 +220,18 @@ function route(notice) {
   // Strava's API terms ask for the attribution where its API data is shown; an archive or Garmin needs none
   $("#poweredBy").hidden = status.mode !== "strava";
   renderBanner(notice);
-  ({ dashboard: renderDashboard, activities: renderActivities, settings: renderSettings, period: renderPeriod, records: renderRecords, map: renderMap, courses: renderCourses, year: renderYear, recap: renderRecap,
-    races: () => renderRaces(/^\d+$/.test(rest[0] || "") ? +rest[0] : null), form: renderForm, goals: renderGoals, weight: renderWeight, plan: renderPlan }[view] || renderDashboard)();
+  const seq = ++navSeq;
+  const render = { dashboard: renderDashboard, activities: renderActivities, settings: renderSettings, period: renderPeriod, records: renderRecords, map: renderMap, courses: renderCourses, year: renderYear, recap: renderRecap,
+    races: () => renderRaces(/^\d+$/.test(rest[0] || "") ? +rest[0] : null), form: renderForm, goals: renderGoals, weight: renderWeight, plan: renderPlan }[view] || renderDashboard;
+  let rendering;
+  try { rendering = render(); } catch (err) { rendering = Promise.reject(err); } // drawn at once, as before
+  Promise.resolve(rendering).catch((err) => {
+    if (err?.stale || seq !== navSeq) return;
+    console.error(err);
+    $("#view").innerHTML = `<div class="card load-error"><p>${esc(t(err?.status ? "error.load" : "error.offline"))}</p>
+      <button class="primary" id="retryView">${esc(t("error.retry"))}</button></div>`;
+    $("#retryView").onclick = () => route();
+  });
 }
 window.addEventListener("hashchange", () => route());
 
@@ -510,7 +531,7 @@ const DASHBOARD_BLOCKS = ["summary", "plan", "load", "goals", "weight", "weekly"
 
 async function renderDashboard() {
   const view = $("#view");
-  const d = await api("GET", `/api/dashboard${dashGroup ? `?group=${dashGroup}` : ""}`);
+  const d = await viewApi(`/api/dashboard${dashGroup ? `?group=${dashGroup}` : ""}`);
   dashGroup = d.group;
   if (!Object.keys(d.groups).length) { view.innerHTML = `<div class="card muted">${esc(t("dash.empty"))}</div>`; return; }
   const all = d.all_time, byTime = d.measure === "time";
@@ -572,13 +593,13 @@ async function renderDashboard() {
 // ---------- activities: list on phone, table + detail panel on desktop ----------
 
 // group null: the default group from the settings ("auto" shows all of them here)
-let acts = { items: [], total: 0, sort: "date", order: "desc", group: null, groups: {}, manual: false, filter: { dist: null, place: null } };
+let acts = { gen: 0, items: [], total: 0, sort: "date", order: "desc", group: null, groups: {}, manual: false, filter: { dist: null, place: null } };
 let pendingDetail = null;
 let detailPool = []; // activities the detail panel can show: the activity list or the period summary
 
 async function renderActivities() {
   const view = $("#view");
-  if (!Object.keys(acts.groups).length) acts.groups = (await api("GET", "/api/activities?limit=1")).groups;
+  if (!Object.keys(acts.groups).length) acts.groups = (await viewApi("/api/activities?limit=1")).groups;
   if (acts.group === null) {
     const g = status.settings.default_group;
     acts.group = g && g !== "auto" ? g : "all";
@@ -613,6 +634,7 @@ async function renderActivities() {
   revealChip();
   $("#addManual")?.addEventListener("click", () => manualForm());
   if (!acts.manual) bindFilterBar();
+  acts.gen++;
   acts.items = [];
   detailPool = acts.items;
   await loadMore();
@@ -623,7 +645,9 @@ async function renderActivities() {
 
 async function loadMore() {
   const filter = acts.manual ? "group=all&source=manual" : `group=${acts.group}${filterQuery()}`;
-  const page = await api("GET", `/api/activities?offset=${acts.items.length}&limit=50&sort=${acts.sort}&order=${acts.order}&${filter}`);
+  const gen = acts.gen;
+  const page = await viewApi(`/api/activities?offset=${acts.items.length}&limit=50&sort=${acts.sort}&order=${acts.order}&${filter}`);
+  if (gen !== acts.gen) return; // the filter changed meanwhile: the newer list is being loaded
   acts.items.push(...page.items);
   acts.groups = page.groups;
   acts.total = page.total;
@@ -675,6 +699,7 @@ function filterQuery() {
 
 // only the list again, so the distance field keeps its focus
 async function reloadList() {
+  acts.gen++;
   $("#fCount").hidden = $("#fClear").hidden = !filterActive();
   $("#actList").innerHTML = $("#actRows").innerHTML = "";
   acts.items = [];
@@ -1111,7 +1136,7 @@ async function renderMap() {
       <button id="mapFull" class="map-full-btn" aria-pressed="false" title="${esc(t("map.fullscreen"))}"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span>${esc(t("map.fullscreen"))}</span></button></div>
     <div id="mapChips"></div>
     <div class="card map-card"><div id="heatmap"></div><div class="side map-side" id="side"></div></div></div>`;
-  const [L, data] = await Promise.all([loadLeaflet(), api("GET", `/api/heatmap?group=${mapState.group}${mapState.year ? `&year=${mapState.year}` : ""}`)]);
+  const [L, data] = await Promise.all([loadLeaflet(), viewApi(`/api/heatmap?group=${mapState.group}${mapState.year ? `&year=${mapState.year}` : ""}`)]);
   if (!data.years.length) {
     $(".map-card").outerHTML = `<div class="card muted">${esc(t("map.empty"))}</div>`;
     $("#mapCount").textContent = ""; $("#mapYear").hidden = true;
@@ -1135,7 +1160,7 @@ async function renderMap() {
 }
 
 async function drawRoutes(L, keepView, data) {
-  data = data || await api("GET", `/api/heatmap?group=${mapState.group}${mapState.year ? `&year=${mapState.year}` : ""}`);
+  data = data || await viewApi(`/api/heatmap?group=${mapState.group}${mapState.year ? `&year=${mapState.year}` : ""}`);
   $("#mapChips").innerHTML = groupChips(data.groups, mapState.group);
   $("#mapChips").querySelectorAll("[data-group]").forEach((b) => (b.onclick = () => {
     const restore = keepChipScroll(); mapState.group = b.dataset.group; drawRoutes(L, true).then(restore);
@@ -1231,7 +1256,7 @@ async function renderCourses() {
 
 async function loadCourses() {
   const s = courseState;
-  const d = await api("GET", `/api/courses?group=${s.group}${s.year ? `&year=${s.year}` : ""}`);
+  const d = await viewApi(`/api/courses?group=${s.group}${s.year ? `&year=${s.year}` : ""}`);
   if (!location.hash.startsWith("#courses")) return; // the user moved on meanwhile
   courseData = d;
   $("#courseYear").innerHTML = `<option value="">${esc(t("map.all_years"))}</option>` + d.years.map((y) => `<option>${y}</option>`).join("");
@@ -1457,7 +1482,7 @@ function bindCalendar(root, group) {
 async function renderCalendarCard(group) {
   const box = $("#cal");
   if (!box) return;
-  const cal = await api("GET", `/api/calendar?group=${group}`);
+  const cal = await viewApi(`/api/calendar?group=${group}`);
   if (!$("#cal")) return;
   box.innerHTML = calendarSvg(cal, cal.start, cal.end, box.clientWidth);
   box.scrollLeft = box.scrollWidth; // phones: start at the latest weeks
@@ -1496,7 +1521,7 @@ function bars(values, labels, highlight, fmt, width, links = [], short = null) {
 
 async function renderYear() {
   const view = $("#view");
-  const y = await api("GET", `/api/year/${reviewYear}?group=${reviewGroup}`);
+  const y = await viewApi(`/api/year/${reviewYear}?group=${reviewGroup}`);
   detailPool = [y.longest, y.longest_time, y.highest, ...y.records.map((r) => r.run)].filter(Boolean);
   const T = y.total, P = y.previous, all = y.year === null;
   const prevLabel = `${y.running ? "YTD " : ""}${t("cmp.vs")} ${y.year - 1}`;
@@ -1594,7 +1619,7 @@ async function renderYear() {
   view.querySelectorAll("[data-group]").forEach((b) => (b.onclick = () => { reviewGroup = b.dataset.group; go(reviewYear); }));
   revealChip();
   if (T.count && !all) {
-    const cal = await api("GET", `/api/calendar?group=${y.group}&start=${y.year}-01-01&end=${y.upto}`);
+    const cal = await viewApi(`/api/calendar?group=${y.group}&start=${y.year}-01-01&end=${y.upto}`);
     const box = $("#ycal");
     if (box) { box.innerHTML = calendarSvg(cal, `${y.year}-01-01`, `${y.year}-12-31`, box.clientWidth); bindCalendar(box, y.group); }
   }
@@ -2084,7 +2109,7 @@ const canShareFiles = () => !!navigator.canShare && navigator.canShare({ files: 
 
 async function renderRecap() {
   const view = $("#view");
-  const r = await api("GET", `/api/recap/${recapYear}?group=${recapGroup || "all"}`);
+  const r = await viewApi(`/api/recap/${recapYear}?group=${recapGroup || "all"}`);
   const groups = GROUP_ORDER.filter((g) => r.groups[g]);
   if (!recapGroup) {
     // to start with only the sport of the year (the most time), the one to show off; more can be added
@@ -2244,8 +2269,8 @@ async function renderRacePrep(raceId, weeks = null, compareId = null) {
   const view = $("#view");
   const list = await loadRaces();
   weeks ??= prepWeeks(list.find((x) => x.id === raceId)?.distance || 0);
-  const p = await api("GET", `/api/races/${raceId}/prep?weeks=${weeks}`);
-  const other = compareId ? await api("GET", `/api/races/${compareId}/prep?weeks=${weeks}`) : null;
+  const p = await viewApi(`/api/races/${raceId}/prep?weeks=${weeks}`);
+  const other = compareId ? await viewApi(`/api/races/${compareId}/prep?weeks=${weeks}`) : null;
   const r = p.race, s = p.summary, raceIds = new Set(list.map((x) => x.activity?.id).filter(Boolean));
   detailPool = [r.activity, s.longest, s.peak_week?.longest, ...p.weeks.map((w) => w.longest), p.recovery?.first_run].filter(Boolean);
   const km = (m) => (units === "imperial" ? m / KM_PER_MI : m) / 1000;
@@ -2331,7 +2356,7 @@ async function raceButton(a) {
 
 async function renderForm() {
   const view = $("#view");
-  const f = await api("GET", "/api/form");
+  const f = await viewApi("/api/form");
   detailPool = f.recent.map((x) => ({ ...x, group: "run", sport_type: "Run", start_date_local: x.date, moving_time: Math.round(x.pace * x.distance / 1000) }));
   const pc = (s) => (s ? pace(1000, s, "Run", "run") : "–");
   const mmssOnly = (s) => pc(s).replace(/ \/.*/, ""); // axis labels: "5:03"; the unit is in the title
@@ -2606,7 +2631,7 @@ function drawGoalChart(el, g) {
 
 async function renderGoals() {
   const view = $("#view");
-  const data = await api("GET", "/api/goals");
+  const data = await viewApi("/api/goals");
   const thisYear = new Date().getFullYear();
   const totals = data.year_totals;
   const groups = [...GROUP_ORDER, "all"].filter((g) => totals[g]);
@@ -2694,7 +2719,7 @@ async function renderGoalTiles() {
   const box = $("#goalTiles");
   if (!box) return;
   const thisYear = new Date().getFullYear();
-  const list = (await api("GET", "/api/goals")).goals.filter((g) => g.dashboard && (g.period !== "year" || g.year === thisYear));
+  const list = (await viewApi("/api/goals")).goals.filter((g) => g.dashboard && (g.period !== "year" || g.year === thisYear));
   if (!list.length || !$("#goalTiles")) return;
   box.innerHTML = list.map((g) => g.period !== "year" ? `<a class="card goal-tile" href="#goals">
       <div class="goal-tile-head"><span>🎯 ${GROUP_ICON[g.sport_group]} ${esc(t(`goals.dash_${g.period}`))} · ${esc(goalValue(g.target, g, 1))}</span>
@@ -2721,7 +2746,7 @@ const weightOf = (m, v) => (m === "body_fat" ? `${nf(v, 1)} %` : kg(v));
 async function renderWeightTile() {
   const box = $("#weightTile");
   if (!box) return;
-  const w = await api("GET", "/api/weight?days=30");
+  const w = await viewApi("/api/weight?days=30");
   if (!w.latest || !$("#weightTile")) return;
   const change = (key, label) => (w[key] === null ? "" : `<span>${esc(label)}: <b class="num">${esc(signedKg(w[key]))}</b></span>`);
   box.innerHTML = `<div class="goal-tile-head"><span>⚖️ ${esc(t("weight.title"))} · ${esc(date(w.latest.date, { day: "numeric", month: "short" }))}</span><b class="num">${esc(kg(w.latest.weight))}</b></div>
@@ -2788,7 +2813,7 @@ function bindWeightGoal(g) {
 
 async function renderWeight() {
   const view = $("#view");
-  const w = await api("GET", `/api/weight?days=${weightRange}`);
+  const w = await viewApi(`/api/weight?days=${weightRange}`);
   if (!w.latest) {
     view.innerHTML = `<h1>${esc(t("results.title"))}</h1>${resultsTabs("weight")}<div class="card muted" style="max-width:860px">${esc(t("weight.none"))}</div>`;
     return;
@@ -3080,7 +3105,7 @@ function weekCard(wk, today) {
 
 async function renderPlan() {
   const view = $("#view");
-  const p = await api("GET", "/api/plan");
+  const p = await viewApi("/api/plan");
   const all = p.weeks.flatMap((wk) => wk.workouts);
   planWorkouts = all;
   const tot = p.totals;
@@ -3471,7 +3496,7 @@ function vsLine(label, current, previous) {
 async function renderPeriod() {
   const view = $("#view");
   const q = new URLSearchParams({ kind: per.kind, ...(per.group ? { group: per.group } : {}), ...(per.anchor ? { anchor: per.anchor } : {}) });
-  const p = await api("GET", `/api/period?${q}`);
+  const p = await viewApi(`/api/period?${q}`);
   per.group = p.group;
   history.replaceState(null, "", periodHash()); // no hashchange event: just keep the address in step
   detailPool = p.items;
@@ -3538,7 +3563,7 @@ async function renderPeriod() {
 
 async function renderRecords() {
   const view = $("#view");
-  const { distances } = await api("GET", "/api/records");
+  const { distances } = await viewApi("/api/records");
   detailPool = distances.flatMap((d) => [...d.top, ...d.per_year, d.best_recent].filter(Boolean));
   const run = (a, big) => `<button class="rec-run${big ? " big" : ""}" data-id="${a.id}">
       <span class="t num">${duration(a.elapsed_time)}</span>
