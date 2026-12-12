@@ -848,6 +848,9 @@ def test_recap_of_a_year(tmp_path):
     walk = stats.recap(db, 2025, "walk", today=date(2026, 1, 10))
     assert walk["total"]["count"] == 1 and walk["goals"] == [] and walk["period_goals"] == []
     # while the year runs, the current week counts once it is hit
+    # the week of 29 December 2025 is in the 2025 recap only, not again in 2026
+    next_year = stats.recap(db, 2026, today=date(2026, 1, 10))
+    assert next_year["period_goals"] == []  # the week of 5 January is still running and not hit
     running = stats.recap(db, 2025, today=date(2025, 3, 4))
     assert running["running"] and running["period_goals"][0] == {**week, "hits": 2, "count": 2}
 

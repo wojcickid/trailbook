@@ -1199,6 +1199,8 @@ def recap(db: Database, year: int, group: str = sports.ALL, today: date | None =
             periods.append(
                 {"start": p["start"], "done": p["done"], "target": p["target"], "hit": p["state"] == "done"}
             )
+        # a week across New Year belongs to the year it starts in, so it is not counted in both
+        periods = [h for h in periods if h["start"][:4] == str(year)]
         if periods:
             periodic.append(
                 {
