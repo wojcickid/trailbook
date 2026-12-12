@@ -183,7 +183,8 @@ the app itself; `/openapi.json` has the raw schema). Use it for your own scripts
 week's kilometres on a home dashboard or to load a training plan with `POST /api/plan`.
 
 There is no login: keep Trailbook in your home network or behind a VPN, as anyone who reaches it can read
-and change everything. `POST /api/reset` deletes all data.
+and change everything. `POST /api/reset` deletes all data. Changes sent from a page of another site open in
+the browser (CSRF) are refused.
 
 ## Configuration
 
@@ -194,6 +195,8 @@ All settings are optional environment variables (see `.env.example`):
 | `TRAILBOOK_PORT` | `8090` | Port on the host (Compose). |
 | `TRAILBOOK_CONTAINER` | `trailbook` | Container name (Compose); change it for a second instance. |
 | `TRAILBOOK_NAME` | `Trailbook` | What the instance calls itself in the page: tab title, logo, welcome and messages. |
+| `TZ` | `UTC` | Your time zone, e.g. `Europe/Warsaw`: days, weeks and years change at your midnight. |
+| `TRAILBOOK_ALLOWED_HOSTS` | – | Comma-separated host names and IP addresses the server answers to (against DNS rebinding). |
 | `TRAILBOOK_PUBLIC_URL` | – | Public address, needed behind a reverse proxy, e.g. `https://trailbook.example.com`. |
 | `TRAILBOOK_SYNC_INTERVAL` | `3600` | Seconds between synchronisations (minimum 300). |
 | `TRAILBOOK_DEMO` | – | `1` starts with demo data instead of the wizard. |

@@ -182,7 +182,8 @@ przez samą aplikację; surowy schemat pod `/openapi.json`). Przydaje się do w�
 pokazać kilometry z tego tygodnia na domowym pulpicie albo wczytać plan treningowy przez `POST /api/plan`.
 
 Nie ma logowania: trzymaj Trailbook w sieci domowej albo za VPN, bo każdy, kto do niego dotrze, może
-wszystko odczytać i zmienić. `POST /api/reset` usuwa wszystkie dane.
+wszystko odczytać i zmienić. `POST /api/reset` usuwa wszystkie dane. Zmiany wysłane z innej strony otwartej
+w przeglądarce (CSRF) są odrzucane.
 
 ## Konfiguracja
 
@@ -193,6 +194,8 @@ Wszystkie ustawienia to opcjonalne zmienne środowiskowe (zob. `.env.example`):
 | `TRAILBOOK_PORT` | `8090` | Port na hoście (Compose). |
 | `TRAILBOOK_CONTAINER` | `trailbook` | Nazwa kontenera (Compose); zmień dla drugiej instancji. |
 | `TRAILBOOK_NAME` | `Trailbook` | Jak instancja nazywa się na stronie: tytuł karty, logo, powitanie i komunikaty. |
+| `TZ` | `UTC` | Twoja strefa czasowa, np. `Europe/Warsaw`: dni, tygodnie i lata zmieniają się o Twojej północy. |
+| `TRAILBOOK_ALLOWED_HOSTS` | – | Nazwy hostów i adresy IP (po przecinku), na które serwer odpowiada (ochrona przed DNS rebinding). |
 | `TRAILBOOK_PUBLIC_URL` | – | Adres publiczny, potrzebny za reverse proxy, np. `https://trailbook.example.com`. |
 | `TRAILBOOK_SYNC_INTERVAL` | `3600` | Sekundy między synchronizacjami (minimum 300). |
 | `TRAILBOOK_DEMO` | – | `1` uruchamia z danymi demo zamiast kreatora. |
