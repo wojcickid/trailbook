@@ -55,6 +55,7 @@ function elevation(m) {
   return units === "imperial" ? `${nf(m * 3.28084, 0)} ft` : `${nf(m, 0)} m`;
 }
 function duration(s) {
+  s = Math.round(s);
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
   return h ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}` : `${m}:${String(sec).padStart(2, "0")}`;
 }
@@ -63,7 +64,8 @@ function hours(s) {
   return `${h} h ${String(m).padStart(2, "0")}`;
 }
 const SPEED_SPORTS = new Set(["Ride", "GravelRide", "MountainBikeRide", "EBikeRide", "VirtualRide", "Velomobile", "Handcycle", "InlineSkate", "NordicSki", "AlpineSki", "BackcountrySki", "Kayaking", "Rowing", "Canoeing"]);
-const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60) === 60 ? 0 : Math.round(s % 60)).padStart(2, "0")}`;
+// rounded to whole seconds first, so 4:59.7 becomes 5:00 (not 4:00)
+const mmss = (s) => { const r = Math.round(s); return `${Math.floor(r / 60)}:${String(r % 60).padStart(2, "0")}`; };
 // running and walking get a pace (min/km), swimming min/100 m, wheels and skis a speed (km/h)
 function pace(metres, seconds, sport, group) {
   if (!metres || !seconds) return "–";
@@ -73,8 +75,7 @@ function pace(metres, seconds, sport, group) {
     return units === "imperial" ? `${nf(kmh / KM_PER_MI)} mph` : `${nf(kmh)} km/h`;
   }
   const per = units === "imperial" ? seconds / (metres / 1000 / KM_PER_MI) : seconds / (metres / 1000);
-  const m = Math.floor(per / 60), s = Math.round(per % 60);
-  return `${m}:${String(s === 60 ? 0 : s).padStart(2, "0")} /${units === "imperial" ? "mi" : "km"}`;
+  return `${mmss(per)} /${units === "imperial" ? "mi" : "km"}`;
 }
 const date = (iso, opts = { day: "numeric", month: "short", year: "numeric" }) => new Date(iso).toLocaleDateString(lang, opts);
 const dateTime = (iso) => new Date(iso).toLocaleString(lang, { weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
