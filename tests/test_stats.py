@@ -884,3 +884,13 @@ def test_recap_of_chosen_sports(tmp_path):
 def test_automatic_goal_rounds_halves_up():
     assert stats._round_half_up(11250, 500) == 11500
     assert stats._round_half_up(11249, 500) == 11000
+
+
+def test_beat_a_leap_year_by_calendar_date():
+    leap = [float(i + 1) for i in range(366)]  # 1 on 1 January … 366 on 31 December 2024
+    over_2025 = stats._same_dates(leap, 2024, 2025)
+    assert len(over_2025) == 365 and over_2025[59] == 61.0  # 1 March 2025 against 1 March 2024
+    assert over_2025[-1] == 366.0  # the whole year to beat
+    plain = [float(i + 1) for i in range(365)]
+    over_2028 = stats._same_dates(plain, 2027, 2028)
+    assert len(over_2028) == 366 and over_2028[59] == 59.0 and over_2028[60] == 60.0  # 29.02 = 28.02

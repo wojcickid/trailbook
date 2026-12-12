@@ -905,6 +905,22 @@ def _daily(db: Database, group: str, metric: str, year: int) -> list[float]:
     return out
 
 
+def _same_dates(cumulative: list[float], from_year: int, to_year: int) -> list[float]:
+    """A cumulative curve of ``from_year`` laid over the days of ``to_year`` by calendar date, so a leap
+    year compares 1 March with 1 March (29 February takes 28 February's value when it is missing)."""
+    first = date(from_year, 1, 1)
+    out = []
+    day = date(to_year, 1, 1)
+    while day.year == to_year:
+        try:
+            same = day.replace(year=from_year)
+        except ValueError:  # 29 February in a year without it
+            same = date(from_year, 2, 28)
+        out.append(cumulative[(same - first).days])
+        day += timedelta(days=1)
+    return out
+
+
 def year_totals(db: Database) -> dict[str, dict[int, dict[str, float]]]:
     """Per sport group and year: distance, time and elevation, for "beat year X" goals."""
     out: dict[str, dict[int, dict[str, float]]] = {g: {} for g in sports.NAMES}
@@ -930,7 +946,11 @@ def goal_progress(db: Database, goal: dict[str, Any], today: date | None = None)
     first, last = date(year, 1, 1), date(year, 12, 31)
     days = (last - first).days + 1
     cumulative = _daily(db, group, metric, year)
-    beat = _daily(db, group, metric, goal["beat_year"]) if goal["beat_year"] else None
+    beat = (
+        _same_dates(_daily(db, group, metric, goal["beat_year"]), goal["beat_year"], year)
+        if goal["beat_year"]
+        else None
+    )
     target = goal["target"] if goal["target"] else (beat[-1] if beat else 0.0)
 
     # day index of today within the goal's year: -1 before it starts, days - 1 once it is over
