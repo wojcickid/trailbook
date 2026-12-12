@@ -225,11 +225,17 @@ def test_manual_activities_are_replaced_up_to_the_newest_garmin_day(gclient, app
     connect(gclient)
     fake_garmin.items = [summary(2, "2026-10-16T09:05:00", 5)]
     app.state.garmin.run_once()
-    assert app.state.garmin.state.replaced == 2  # both of that day: Garmin has the day
-    assert gclient.get(f"/api/activity/{first}").status_code == 404
-    assert gclient.get(f"/api/activity/{later}").status_code == 404
+    assert app.state.garmin.state.replaced == 1  # one Garmin run replaces one run added by hand
+    assert gclient.get(f"/api/activity/{first}").status_code == 404  # the one at the same time
+    assert gclient.get(f"/api/activity/{later}").status_code == 200  # no counterpart: kept
     race = gclient.get("/api/races").json()["races"][0]
     assert race["activity_id"] == garmin.ID_BASE + 9002  # the race moved to the Garmin activity
+
+    # a walk recorded on a later day does not delete a run added by hand before it
+    walk_day = gclient.post("/api/activities/manual", json=manual("2026-10-16T12:00")).json()["id"]
+    fake_garmin.items.append(summary(3, "2026-10-17T10:00:00", 3, kind="walking"))
+    app.state.garmin.run_once()
+    assert gclient.get(f"/api/activity/{walk_day}").status_code == 200
 
     # a run added by hand after the newest Garmin day stays
     keep = gclient.post("/api/activities/manual", json=manual("2026-10-17T07:00")).json()["id"]

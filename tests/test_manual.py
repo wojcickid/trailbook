@@ -71,16 +71,17 @@ def test_archive_import_replaces_activities_added_by_hand(client):
     race_day = add(
         sport_type="TrailRun", start="2025-07-06T18:00", distance=24000, name="Ridge"
     )  # the archive has 222
-    lost_race = add(start="2025-08-01T08:00")  # nothing in the archive that day
-    last_day = add(start="2026-01-02T20:00")  # the last day of the archive, later than its activity
+    lost_race = add(start="2025-08-01T08:00")  # nothing in the archive that day: kept
+    gym_day = add(start="2026-01-02T20:00")  # the archive's last day has only a gym session: kept
+    other = add(start="2024-09-28T18:00", distance=21000)  # a run that day, but 10 km: kept
     newer = add(start="2026-03-01T07:30")  # after the archive: kept
     client.post("/api/races", json={"activity_id": race_day})
     client.post("/api/races", json={"activity_id": lost_race, "name": "Lost"})
 
     result = client.post("/api/import?tz=Europe/Warsaw", content=CSV.encode()).json()
-    assert result["manual_removed"] == 3 and result["races_moved"] == 1
+    assert result["manual_removed"] == 1 and result["races_moved"] == 1
     ids = {a["id"] for a in client.get("/api/activities").json()["items"]}
-    assert ids == {111, 222, 333, newer} and last_day not in ids
+    assert ids == {111, 222, 333, lost_race, gym_day, other, newer} and race_day not in ids
     races = {r["name"]: r for r in client.get("/api/races").json()["races"]}
     assert races["Ridge"]["activity_id"] == 222 and races["Ridge"]["distance"] == 24100.0
-    assert races["Lost"]["activity_id"] is None  # kept, without an activity
+    assert races["Lost"]["activity_id"] == lost_race  # its activity has no counterpart, so it stays

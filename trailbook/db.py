@@ -277,44 +277,63 @@ class Database:
                 conn.execute("DELETE FROM races WHERE activity_id = ?", (activity_id,))
             return bool(cur.rowcount)
 
-    def replace_manual(self, until_day: str, group_of: Callable[[str], str]) -> dict[str, int]:
-        """After an archive import: deletes activities added by hand up to ``until_day`` (YYYY-MM-DD, the
-        last day in the archive), as the archive now has the real ones. A race marked on one of them
-        moves to the archive activity of the same day and sport group with the closest distance; with
-        none, the race stays without an activity."""
+    def replace_manual(
+        self, until_day: str, group_of: Callable[[str], str], new_ids: Iterable[int]
+    ) -> dict[str, int]:
+        """After an archive import or a Garmin fetch: deletes activities added by hand up to ``until_day``
+        (YYYY-MM-DD, the last day in the new data) that now have a real counterpart among ``new_ids``
+        (the activities just added): one of the same day and sport group with a similar distance, each
+        used once, the closest start first. One added by hand with no counterpart stays. A race marked
+        on a replaced one moves to its counterpart."""
+        new_ids = set(new_ids)
         with self.connect() as conn:
             manual = conn.execute(
                 "SELECT id, sport_type, start_date_local, distance FROM activities "
-                "WHERE source = 'manual' AND substr(start_date_local, 1, 10) <= ?",
+                "WHERE source = 'manual' AND substr(start_date_local, 1, 10) <= ? "
+                "ORDER BY start_date_local",
                 (until_day,),
             ).fetchall()
-            moved = 0
+            used: set[int] = set()
+            replaced: list[tuple[int, int]] = []  # (manual id, counterpart id)
             for m in manual:
-                race = conn.execute("SELECT id FROM races WHERE activity_id = ?", (m["id"],)).fetchone()
-                if not race:
-                    continue
                 day = m["start_date_local"][:10]
                 candidates = [
                     c
                     for c in conn.execute(
-                        "SELECT id, sport_type, distance FROM activities WHERE source != 'manual' "
-                        "AND substr(start_date_local, 1, 10) = ? "
-                        "AND id NOT IN (SELECT activity_id FROM races WHERE activity_id IS NOT NULL)",
+                        "SELECT id, sport_type, start_date_local, distance FROM activities "
+                        "WHERE source != 'manual' AND substr(start_date_local, 1, 10) = ?",
                         (day,),
                     )
-                    if group_of(c["sport_type"]) == group_of(m["sport_type"])
+                    if c["id"] in new_ids
+                    and c["id"] not in used
+                    and group_of(c["sport_type"]) == group_of(m["sport_type"])
+                    and _similar_distance(m["distance"], c["distance"])
                 ]
-                best = min(candidates, key=lambda c: abs(c["distance"] - m["distance"]), default=None)
+                best = min(
+                    candidates,
+                    key=lambda c: abs(_minutes(c["start_date_local"]) - _minutes(m["start_date_local"])),
+                    default=None,
+                )
                 if best:
-                    conn.execute(
-                        "UPDATE races SET activity_id = ?, distance = ? WHERE id = ?",
-                        (best["id"], best["distance"], race["id"]),
-                    )
-                    moved += 1
-                else:
+                    used.add(best["id"])
+                    replaced.append((m["id"], best["id"]))
+            moved = 0
+            for manual_id, real_id in replaced:
+                race = conn.execute("SELECT id FROM races WHERE activity_id = ?", (manual_id,)).fetchone()
+                if not race:
+                    continue
+                taken = conn.execute("SELECT 1 FROM races WHERE activity_id = ?", (real_id,)).fetchone()
+                if taken:  # the real one already has its race: this one stays without an activity
                     conn.execute("UPDATE races SET activity_id = NULL WHERE id = ?", (race["id"],))
-            conn.executemany("DELETE FROM activities WHERE id = ?", [(m["id"],) for m in manual])
-        return {"removed": len(manual), "races_moved": moved}
+                    continue
+                distance = conn.execute("SELECT distance FROM activities WHERE id = ?", (real_id,)).fetchone()
+                conn.execute(
+                    "UPDATE races SET activity_id = ?, distance = ? WHERE id = ?",
+                    (real_id, distance[0], race["id"]),
+                )
+                moved += 1
+            conn.executemany("DELETE FROM activities WHERE id = ?", [(m,) for m, _ in replaced])
+        return {"removed": len(replaced), "races_moved": moved}
 
     def sources(self) -> dict[str, Any]:
         """Where the data comes from: up to which day the archive reaches, how many were added by hand."""
@@ -606,3 +625,14 @@ class Database:
     def latest_start(self) -> str | None:
         with self.connect() as conn:
             return conn.execute("SELECT MAX(start_date) FROM activities").fetchone()[0]
+
+
+def _similar_distance(manual: float, real: float) -> bool:
+    """A distance typed by hand is rough: within 25 % or 1 km. Without one (a gym session) any matches."""
+    if not manual or not real:
+        return True
+    return abs(manual - real) <= max(0.25 * manual, 1000)
+
+
+def _minutes(local: str) -> int:
+    return int(local[11:13] or 0) * 60 + int(local[14:16] or 0)
