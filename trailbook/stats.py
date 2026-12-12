@@ -1480,8 +1480,16 @@ def plan(
             }
         )
         start += timedelta(weeks=1)
+    # planned up to today: today's run only once it is done or skipped, so the morning shows no shortfall
     to_date = [
-        w for wk in weeks for w in wk["workouts"] if w["date"] <= today.isoformat() and w["kind"] in RUN_KINDS
+        w
+        for wk in weeks
+        for w in wk["workouts"]
+        if w["kind"] in RUN_KINDS
+        and (
+            w["date"] < today.isoformat()
+            or (w["date"] == today.isoformat() and w["state"] in ("done", "skipped"))
+        )
     ]
     return {
         "today": today.isoformat(),

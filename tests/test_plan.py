@@ -58,7 +58,7 @@ def test_plan_states_and_week_totals(tmp_path):
     assert p["weeks"][0]["start"] == "2026-10-12"  # last week and four ahead by default
     db.upsert_activities([run(4, "2026-10-14", 10)])  # last week, before the plan starts
     totals = stats.plan(db, today=TODAY)["totals"]
-    assert totals["done_distance"] == 11400 and totals["planned_to_date"] == 14000
+    assert totals["done_distance"] == 11400 and totals["planned_to_date"] == 8000  # today's 6 km not yet
     assert len(p["weeks"]) == 5 and p["range"] == {"first": "2026-10-19", "last": "2026-10-25"}
 
 
@@ -70,9 +70,12 @@ def test_today_counts_once_done(tmp_path):
     db.upsert_activities([run(1, "2026-10-20", 8)])
     week = stats.plan(db, today=TODAY)["weeks"][1]
     assert (week["past_count"], week["past_done"]) == (1, 1)  # today's workouts not done yet
+    assert stats.plan(db, today=TODAY)["totals"]["planned_to_date"] == 8000  # the morning: no shortfall
     db.upsert_activities([run(2, "2026-10-22", 6)])
-    week = stats.plan(db, today=TODAY)["weeks"][1]
+    p = stats.plan(db, today=TODAY)
+    week = p["weeks"][1]
     assert (week["past_count"], week["past_done"]) == (2, 2)  # today's run counts, strength still open
+    assert p["totals"]["planned_to_date"] == 14000
 
 
 def test_status_set_by_hand_wins(tmp_path):
