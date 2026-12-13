@@ -193,10 +193,10 @@ def test_instance_name(tmp_path, fake_strava, monkeypatch):
     from trailbook.app import create_app
     from trailbook.config import Config
 
-    monkeypatch.setenv("TRAILBOOK_NAME", "Fit<Pati>")
+    monkeypatch.setenv("TRAILBOOK_NAME", "Fit<Anna>")
     monkeypatch.setenv("TRAILBOOK_DATA_DIR", str(tmp_path))
     page = TestClient(create_app(Config.from_env(), client_factory=fake_strava)).get("/").text
-    assert "<title>Fit&lt;Pati&gt;</title>" in page and 'data-name="Fit&lt;Pati&gt;"' in page
+    assert "<title>Fit&lt;Anna&gt;</title>" in page and 'data-name="Fit&lt;Anna&gt;"' in page
     assert "{{name}}" not in page
 
 
