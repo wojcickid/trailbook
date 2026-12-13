@@ -6,11 +6,17 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-13
+
 ### Changed
 - Week, month and year to date comparisons (dashboard tiles and period pages) stop at yesterday on both
   sides until 6:00, and include today on both sides from 6:00. The tiles still show today's
   activities; only the percentages leave them out. The API adds `compared` (this period up to the
   compared day) and `compared_to` on the dashboard.
+
+### Fixed
+- The old database dumps for the migration tests are in the repository: `.gitignore` left them out, so
+  those tests ran on nothing in CI.
 
 ## [0.29.0] - 2026-12-12
 
