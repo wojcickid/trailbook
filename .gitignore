@@ -1,5 +1,5 @@
 # Runtime data: database, Strava credentials and tokens. Never commit.
-data/
+/data/
 .env
 
 # Python
