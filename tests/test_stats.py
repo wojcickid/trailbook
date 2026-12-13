@@ -920,7 +920,7 @@ def test_comparisons_leave_today_out_before_six(tmp_path):
         ]
     )
     today = date(2026, 12, 13)
-    early = stats.dashboard(db, "run", today=today, now=datetime(2026, 12, 13, 5, 59))
+    early = stats.dashboard(db, "run", today=today, refreshed=datetime(2026, 12, 13, 5, 59))
     assert early["compared_to"] == "2026-12-12"
     for key in ("week", "month", "year"):
         p = early[key]
@@ -928,21 +928,37 @@ def test_comparisons_leave_today_out_before_six(tmp_path):
         assert p["compared"]["distance"] == p["current"]["distance"] - 22000
         assert p["previous_year"]["distance"] == 10000  # up to 12 December 2025
     assert early["month"]["previous_month"]["distance"] == 0  # up to 12 November
-    later = stats.dashboard(db, "run", today=today, now=datetime(2026, 12, 13, 6, 0))
+    later = stats.dashboard(db, "run", today=today, refreshed=datetime(2026, 12, 13, 6, 0))
     assert later["compared_to"] == "2026-12-13"
     assert later["week"]["compared"] == later["week"]["current"]
     assert later["week"]["previous_year"]["distance"] == 40000
     assert later["month"]["previous_month"]["distance"] == 15000
 
     # the period page: the week is still running at 5:59 on its last day
-    w = stats.period(db, "run", "week", today=today, now=datetime(2026, 12, 13, 5, 59))
+    w = stats.period(db, "run", "week", today=today, refreshed=datetime(2026, 12, 13, 5, 59))
     assert w["running"] and w["compared"]["distance"] == 10000 and w["current"]["distance"] == 32000
     assert w["previous_year"]["distance"] == 10000
-    w = stats.period(db, "run", "week", today=today, now=datetime(2026, 12, 13, 7, 0))
+    w = stats.period(db, "run", "week", today=today, refreshed=datetime(2026, 12, 13, 7, 0))
     assert not w["running"] and w["compared"] == w["current"]
     # a Monday before 6:00: nothing of the week to compare yet
-    m = stats.dashboard(db, "run", today=date(2026, 12, 14), now=datetime(2026, 12, 14, 3, 0))
+    m = stats.dashboard(db, "run", today=date(2026, 12, 14), refreshed=datetime(2026, 12, 14, 3, 0))
     assert m["week"]["compared"]["distance"] == 0 and m["week"]["previous_year"]["distance"] == 0
     # the 1st of a month before 6:00 likewise
-    m = stats.dashboard(db, "run", today=date(2027, 1, 1), now=datetime(2027, 1, 1, 3, 0))
+    m = stats.dashboard(db, "run", today=date(2027, 1, 1), refreshed=datetime(2027, 1, 1, 3, 0))
     assert m["month"]["previous_month"]["distance"] == 0 and m["year"]["previous_year"]["distance"] == 0
+    # no refresh since yesterday evening: today is not known yet, whatever the clock says
+    m = stats.dashboard(db, "run", today=today, refreshed=datetime(2026, 12, 12, 21, 0))
+    assert m["compared_to"] == "2026-12-12"
+
+
+def test_compare_day_follows_the_last_refresh(tmp_path):
+    db = Database(tmp_path / "t.db")
+    today = date(2026, 12, 13)
+    assert stats.last_refresh(db) is None
+    assert stats.dashboard(db, "run", today=today)["compared_to"] == "2026-12-13"  # nothing known
+    db.set("last_sync", datetime(2026, 12, 13, 5, 30).timestamp())  # Strava before 6:00
+    assert stats.dashboard(db, "run", today=today)["compared_to"] == "2026-12-12"
+    db.set("garmin_last", {"last_success": datetime(2026, 12, 13, 9, 15).timestamp()})  # Garmin later
+    assert stats.last_refresh(db) == datetime(2026, 12, 13, 9, 15)
+    assert stats.dashboard(db, "run", today=today)["compared_to"] == "2026-12-13"
+    assert stats.period(db, "run", "month", today=today)["compared"] is not None

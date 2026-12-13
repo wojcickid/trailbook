@@ -29,17 +29,29 @@ def _year_ago(d: date) -> date:
         return d.replace(year=d.year - 1, day=28)
 
 
-# Comparisons with earlier periods run up to the same day on both sides. Until DAY_STARTS_AT o'clock
-# that day is yesterday: early in the morning today is still empty, while last year's same day is
-# complete, so counting it would make every comparison look worse until the day's training is done.
+# Comparisons with earlier periods run up to the same day on both sides: the last day the data was
+# refreshed by. A refresh before DAY_STARTS_AT o'clock does not count that day yet: early in the
+# morning the day is still empty, while last year's same day is complete, so counting it would make
+# every comparison look worse until the day's training is in.
 DAY_STARTS_AT = 6
 
 
-def compare_day(today: date, now: datetime | None = None) -> date:
-    """The last day comparisons count: ``today``, or yesterday before DAY_STARTS_AT."""
-    now = now or datetime.now()
-    early = now.date() == today and now.hour < DAY_STARTS_AT
-    return today - timedelta(days=1) if early else today
+def last_refresh(db: Database) -> datetime | None:
+    """When activities were last fetched: Strava or Garmin sync, or an archive import."""
+    garmin = db.get("garmin_last") or {}
+    imported = db.get("last_import") or {}
+    times = [db.get("last_sync"), garmin.get("last_success"), imported.get("at")]
+    latest = max((t for t in times if t), default=None)
+    return datetime.fromtimestamp(latest) if latest else None
+
+
+def compare_day(today: date, refreshed: datetime | None) -> date:
+    """The last day comparisons count: the day of the last refresh (the day before when that was
+    before DAY_STARTS_AT), never after ``today``; ``today`` when nothing says when data came in."""
+    if refreshed is None:
+        return today
+    day = refreshed.date() - timedelta(days=1 if refreshed.hour < DAY_STARTS_AT else 0)
+    return min(day, today)
 
 
 def _period(db: Database, group: str, start: date, today: date, upto: date) -> dict[str, Any]:
@@ -182,10 +194,13 @@ def _with_group(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def dashboard(
-    db: Database, group: str | None = None, today: date | None = None, now: datetime | None = None
+    db: Database,
+    group: str | None = None,
+    today: date | None = None,
+    refreshed: datetime | None = None,
 ) -> dict[str, Any]:
     today = today or date.today()
-    upto = compare_day(today, now)
+    upto = compare_day(today, refreshed or last_refresh(db))
     # a group with nothing in the last year would only show zeros, so the dashboard leaves it out;
     # without any recent activity at all, fall back to the whole history rather than an empty page
     counts = group_counts(db, today - timedelta(days=RECENT_DAYS - 1)) or group_counts(db)
@@ -373,7 +388,7 @@ def period(
     kind: str,
     anchor: date | None = None,
     today: date | None = None,
-    now: datetime | None = None,
+    refreshed: datetime | None = None,
 ) -> dict[str, Any]:
     today = today or date.today()
     kind = kind if kind in PERIOD_KINDS else "week"
@@ -381,7 +396,7 @@ def period(
     anchor = min(anchor or today, today)
     start, end = _bounds(db, group, kind, anchor, today)
     # comparisons cover the same number of days: a running week is compared up to the same weekday
-    upto = min(end, compare_day(today, now))
+    upto = min(end, compare_day(today, refreshed or last_refresh(db)))
     running = kind != "all" and upto < end  # WTD/MTD/YTD; finished periods compare as a whole
     length = upto - start
     previous = None

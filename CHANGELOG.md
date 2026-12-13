@@ -6,6 +6,12 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- The 6:00 rule for to-date comparisons follows the last data refresh (Strava or Garmin sync, archive
+  import), not the clock: data fetched before 6:00 compares up to the day before, data fetched later
+  includes that day, and comparisons never count a day newer than the last refresh. Without any
+  refresh on record (demo), comparisons include today.
+
 ## [0.30.0] - 2026-12-13
 
 ### Changed
