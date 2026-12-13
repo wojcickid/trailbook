@@ -1,7 +1,7 @@
 """Aggregations for the dashboard. All dates use the athlete's local time."""
 
 import math
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from . import courses, details, sports, tracks
@@ -29,26 +29,45 @@ def _year_ago(d: date) -> date:
         return d.replace(year=d.year - 1, day=28)
 
 
-def _period(db: Database, group: str, start: date, today: date) -> dict[str, Any]:
+# Comparisons with earlier periods run up to the same day on both sides. Until DAY_STARTS_AT o'clock
+# that day is yesterday: early in the morning today is still empty, while last year's same day is
+# complete, so counting it would make every comparison look worse until the day's training is done.
+DAY_STARTS_AT = 6
+
+
+def compare_day(today: date, now: datetime | None = None) -> date:
+    """The last day comparisons count: ``today``, or yesterday before DAY_STARTS_AT."""
+    now = now or datetime.now()
+    early = now.date() == today and now.hour < DAY_STARTS_AT
+    return today - timedelta(days=1) if early else today
+
+
+def _period(db: Database, group: str, start: date, today: date, upto: date) -> dict[str, Any]:
+    current = _totals(db, group, start, today)
     return {
         "start": start.isoformat(),
-        "current": _totals(db, group, start, today),
+        "current": current,
+        # what the comparisons use: this period up to ``upto`` (current itself when that is today)
+        "compared": current if upto == today else _totals(db, group, start, upto),
         # same period one year earlier, up to the same day, for a fair comparison
-        "previous_year": _totals(db, group, _year_ago(start), _year_ago(today)),
+        "previous_year": _totals(db, group, _year_ago(start), _year_ago(upto)),
     }
 
 
-def _month_to_date(db: Database, group: str, today: date) -> dict[str, Any]:
+def _month_to_date(db: Database, group: str, today: date, upto: date) -> dict[str, Any]:
     """This month so far, also against the previous month up to the same day (its last day when it is
     shorter, so 31 October compares with the whole of September)."""
     start = today.replace(day=1)
     previous = _add_months(start, -1)
-    try:
-        previous_end = previous.replace(day=today.day)
-    except ValueError:  # the previous month is shorter
-        previous_end = start - timedelta(days=1)
+    if upto < start:  # the 1st before DAY_STARTS_AT: nothing to compare yet
+        previous_end = previous - timedelta(days=1)
+    else:
+        try:
+            previous_end = previous.replace(day=upto.day)
+        except ValueError:  # the previous month is shorter
+            previous_end = start - timedelta(days=1)
     return {
-        **_period(db, group, start, today),
+        **_period(db, group, start, today, upto),
         "previous_month_start": previous.isoformat(),
         "previous_month": _totals(db, group, previous, previous_end),
     }
@@ -162,8 +181,11 @@ def _with_group(row: dict[str, Any]) -> dict[str, Any]:
     return {**row, "group": sports.group_of(row["sport_type"])}
 
 
-def dashboard(db: Database, group: str | None = None, today: date | None = None) -> dict[str, Any]:
+def dashboard(
+    db: Database, group: str | None = None, today: date | None = None, now: datetime | None = None
+) -> dict[str, Any]:
     today = today or date.today()
+    upto = compare_day(today, now)
     # a group with nothing in the last year would only show zeros, so the dashboard leaves it out;
     # without any recent activity at all, fall back to the whole history rather than an empty page
     counts = group_counts(db, today - timedelta(days=RECENT_DAYS - 1)) or group_counts(db)
@@ -186,9 +208,10 @@ def dashboard(db: Database, group: str | None = None, today: date | None = None)
         "group": group,
         "groups": counts,
         "measure": "distance" if group in sports.DISTANCE_GROUPS else "time",
-        "week": _period(db, group, today - timedelta(days=today.weekday()), today),
-        "month": _month_to_date(db, group, today),
-        "year": _period(db, group, today.replace(month=1, day=1), today),
+        "compared_to": upto.isoformat(),
+        "week": _period(db, group, today - timedelta(days=today.weekday()), today, upto),
+        "month": _month_to_date(db, group, today, upto),
+        "year": _period(db, group, today.replace(month=1, day=1), today, upto),
         "all_time": _totals(db, group, date(1970, 1, 1), today) | {"since": first[:10] if first else None},
         "weekly": _weekly(db, group, today, 12),
         "streak_weeks": _streak(db, group, today),
@@ -345,7 +368,12 @@ def _period_groups(db: Database, current: str, start: date, end: date) -> dict[s
 
 
 def period(
-    db: Database, group: str, kind: str, anchor: date | None = None, today: date | None = None
+    db: Database,
+    group: str,
+    kind: str,
+    anchor: date | None = None,
+    today: date | None = None,
+    now: datetime | None = None,
 ) -> dict[str, Any]:
     today = today or date.today()
     kind = kind if kind in PERIOD_KINDS else "week"
@@ -353,13 +381,14 @@ def period(
     anchor = min(anchor or today, today)
     start, end = _bounds(db, group, kind, anchor, today)
     # comparisons cover the same number of days: a running week is compared up to the same weekday
-    upto = min(end, today)
+    upto = min(end, compare_day(today, now))
+    running = kind != "all" and upto < end  # WTD/MTD/YTD; finished periods compare as a whole
     length = upto - start
     previous = None
     if kind != "all":
         prev_start = _shift(kind, start, -1)
         prev_end = start - timedelta(days=1)  # a finished period is compared with the whole previous one
-        if upto < end:  # a running period (WTD/MTD/YTD) with the same stretch of the previous one
+        if running:  # a running period (WTD/MTD/YTD) with the same stretch of the previous one
             prev_end = _year_ago(upto) if kind == "year" else min(prev_start + length, prev_end)
         previous = _totals(db, group, prev_start, prev_end)
     where, params = sports.sql_filter(group)
@@ -383,8 +412,10 @@ def period(
         "measure": "distance" if group in sports.DISTANCE_GROUPS else "time",
         "start": start.isoformat(),
         "end": end.isoformat(),
-        "current": _totals(db, group, start, end),
-        "running": upto < end,  # week/month/year to date; finished periods are compared as a whole
+        "current": (current := _totals(db, group, start, end)),
+        "running": running,
+        # what the comparisons use: a running period up to the compare day (see DAY_STARTS_AT)
+        "compared": current if upto >= min(end, today) else _totals(db, group, start, upto),
         "previous": previous,
         "previous_start": _shift(kind, start, -1).isoformat() if kind != "all" else None,
         "previous_year_start": _year_ago(start).isoformat() if kind != "all" else None,

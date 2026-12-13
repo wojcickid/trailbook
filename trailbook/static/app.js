@@ -443,14 +443,15 @@ function change(current, previous, kind, start) {
 }
 // distance groups lead with distance, "other" and "all" with time
 function kpi(label, period, d, kind) {
-  const c = period.current, p = period.previous_year, byTime = d.measure === "time";
+  // the percentages use "compared": the same days as last year's numbers (before 6:00 up to yesterday)
+  const c = period.current, cmp = period.compared ?? c, p = period.previous_year, byTime = d.measure === "time";
   const parts = [esc(t(`count.${d.group}`, { n: c.count }))];
   if (!byTime) parts.push(hours(c.moving_time));
   if (!byTime && d.group !== "swim") parts.push(`↑ ${elevation(c.elevation_gain)}`);
   return `<button class="card kpi" data-period="${kind}"><div class="lbl">${esc(label)} <span aria-hidden="true">›</span></div>
     <div class="val num">${byTime ? hours(c.moving_time) : distanceOf(c.distance, d.group, 0)}</div>
     <div class="sub num">${parts.join(" · ")}</div>
-    <div class="sub">${byTime ? change(c.moving_time, p.moving_time, kind, period.start) : change(c.distance, p.distance, kind, period.start)}</div>
+    <div class="sub">${byTime ? change(cmp.moving_time, p.moving_time, kind, period.start) : change(cmp.distance, p.distance, kind, period.start)}</div>
     ${period.previous_month ? `<div class="sub">${vsLastMonth(period, byTime ? "moving_time" : "distance")}</div>` : ""}</button>`;
 }
 // the month tile also compares with the previous month up to the same day: "MTD vs Sep"
@@ -458,7 +459,7 @@ function vsLastMonth(period, key) {
   const prev = period.previous_month[key];
   if (!prev) return "";
   const name = new Date(period.previous_month_start).toLocaleDateString(lang, { month: "short" }).replace(".", "");
-  return `${pctSpan(period.current[key], prev)} ${esc(`${TO_DATE.month} ${t("cmp.vs")} ${name}`)}`;
+  return `${pctSpan((period.compared ?? period.current)[key], prev)} ${esc(`${TO_DATE.month} ${t("cmp.vs")} ${name}`)}`;
 }
 // climbing per distance: m/km, or ft/mi in imperial units
 const climbRate = (elev, dist) => (units === "imperial" ? `${nf((elev * 3.28084) / (dist / 1000 / KM_PER_MI), 0)} ft/mi` : `${nf(elev / (dist / 1000), 0)} m/km`);
@@ -3490,8 +3491,8 @@ async function renderPeriod() {
     <div class="grid">
       <section class="card">
         <div class="pstats num">${values.map(([v, k]) => `<div><b>${v}</b><span>${esc(t(k))}</span></div>`).join("")}</div>
-        ${p.previous ? vsLine(cmpLabel(p.kind, p.previous_start, p.running), main(c), main(p.previous)) : ""}
-        ${p.previous_year && p.kind !== "year" ? vsLine(cmpLabel(p.kind, p.previous_year_start, p.running), main(c), main(p.previous_year)) : ""}
+        ${p.previous ? vsLine(cmpLabel(p.kind, p.previous_start, p.running), main(p.compared ?? c), main(p.previous)) : ""}
+        ${p.previous_year && p.kind !== "year" ? vsLine(cmpLabel(p.kind, p.previous_year_start, p.running), main(p.compared ?? c), main(p.previous_year)) : ""}
       </section>
       <section class="card" id="pchart"></section>
       ${p.items.length ? `<div class="hls">
