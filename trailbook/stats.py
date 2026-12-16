@@ -1031,7 +1031,9 @@ def goal_progress(db: Database, goal: dict[str, Any], today: date | None = None)
     week_need = max(0.0, target - before) * 7 / days_from_monday if first <= monday <= last else 0.0
 
     projection = done + week_pace * remaining_days / 7
-    if done >= target > 0:
+    if day < 0:
+        state = "upcoming"  # the year has not begun: no verdict yet
+    elif done >= target > 0:
         state = "done"
     elif not is_open:
         state = "missed"

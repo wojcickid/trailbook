@@ -6,6 +6,10 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- A yearly goal for a year that has not begun yet no longer shows a verdict ("close", "slipping away"):
+  its state is `upcoming` and the goal card shows only that the year has not started.
+
 ## [0.30.1] - 2026-12-13
 
 ### Changed

@@ -502,6 +502,7 @@ def test_yearly_goal_progress(tmp_path):
     assert new_years_eve["need_per_week"] == pytest.approx((220000 - new_years_eve["done"]) * 7)
     future = stats.goal_progress(db, {**fixed, "year": 2027}, today)
     assert future["done"] == 0 and future["day"] == -1 and future["cumulative"] == []
+    assert future["state"] == "upcoming"  # no verdict before the year begins
 
     totals = stats.year_totals(db)
     assert totals["run"][2025]["distance"] == 100000 and totals["all"][2026]["distance"] == 224000

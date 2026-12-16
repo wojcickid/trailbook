@@ -2560,7 +2560,7 @@ function goalCard(g) {
     ? `<div class="goal-week"><span>${esc(t("goals.week", { done: v(g.week_done, 1), need: v(g.week_need, 1) }))}</span>
         <div class="goal-bar small"><div style="width:${Math.min(100, (g.week_done / g.week_need) * 100)}%"></div></div></div>` : "";
   return `<section class="card goal" data-goal="${g.id}">
-    <div class="goal-head"><h2>${esc(goalTitle(g))}</h2><span class="goal-state ${g.state}">${esc(t(`goals.state.${g.state}`))}</span></div>
+    <div class="goal-head"><h2>${esc(goalTitle(g))}</h2>${g.state === "upcoming" ? "" : `<span class="goal-state ${g.state}">${esc(t(`goals.state.${g.state}`))}</span>`}</div>
     <div class="goal-num num"><b>${esc(goalValue(g.done, g))}</b> / ${esc(goalValue(g.target, g))} <span class="muted">${goalPct(g)}%</span></div>
     ${goalBar(g)}
     ${g.day >= 0 && g.remaining_days ? `<div class="muted goal-plan">▲ ${esc(t("goals.plan_today", { value: goalValue(g.plan_today, g) }))}</div>` : ""}
