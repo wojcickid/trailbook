@@ -1478,10 +1478,15 @@ def _match(workouts: list[dict[str, Any]], acts: list[dict[str, Any]]) -> list[d
 
 
 def plan(
-    db: Database, first: date | None = None, last: date | None = None, today: date | None = None
+    db: Database,
+    first: date | None = None,
+    last: date | None = None,
+    today: date | None = None,
+    clip: tuple[str, str] | None = None,
 ) -> dict[str, Any]:
     """Planned workouts week by week (Monday to Sunday), each with the activities that did it and a state:
-    done, skipped, missed, today, planned or rest. Weeks also count running that was not planned."""
+    done, skipped, missed, today, planned or rest. Weeks also count running that was not planned.
+    ``clip`` (first and last day, of a block) keeps only those days in the weeks and the totals."""
     today = today or date.today()
     all_days = [w["date"] for w in db.workouts()]
     plan_range = {"first": min(all_days), "last": max(all_days)} if all_days else None
@@ -1520,6 +1525,8 @@ def plan(
     while start <= last:
         end = start + timedelta(days=6)
         days = [(start + timedelta(days=i)).isoformat() for i in range(7)]
+        if clip:
+            days = [d for d in days if clip[0] <= d <= clip[1]]
         items = [w for d in days for w in planned_by_day.get(d, [])]
         for w in items:
             w["state"] = _workout_state(w, today)
@@ -1576,18 +1583,42 @@ def plan(
         "totals": {
             "planned_distance": sum(wk["planned_distance"] for wk in weeks),
             "planned_to_date": sum(w["distance"] or 0 for w in to_date),
-            # running since the first day of the plan, so weeks shown before it do not count
+            # running since the first day of the plan (or block), so weeks shown before it do not count
             "done_distance": sum(
                 a["distance"]
                 for a in acts
                 if a["group"] == "run"
                 and plan_range
-                and plan_range["first"] <= a["start_date_local"][:10] <= today.isoformat()
+                and (clip[0] if clip else plan_range["first"])
+                <= a["start_date_local"][:10]
+                <= min(today.isoformat(), clip[1] if clip else today.isoformat())
             ),
             "past_count": sum(wk["past_count"] for wk in weeks),
             "past_done": sum(wk["past_done"] for wk in weeks),
         },
     }
+
+
+def plan_blocks(db: Database, today: date | None = None) -> list[dict[str, Any]]:
+    """The blocks of the plan, each with its totals (as :func:`plan` gives them for the block) and when it
+    is: past, current or next."""
+    today = today or date.today()
+    out = []
+    for b in db.plan_blocks():
+        first, last = date.fromisoformat(b["start"]), date.fromisoformat(b["end"])
+        totals = plan(db, first, last, today, clip=(b["start"], b["end"]))["totals"]
+        when = "past" if last < today else "next" if first > today else "current"
+        out.append(b | {"when": when, "totals": totals})
+    return out
+
+
+def default_block(blocks: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The block the plan opens on: the current one, else the next, else the last that is over."""
+    for when in ("current", "next"):
+        found = [b for b in blocks if b["when"] == when]
+        if found:
+            return found[0]
+    return blocks[-1] if blocks else None
 
 
 def plan_today(db: Database, today: date | None = None) -> dict[str, Any] | None:

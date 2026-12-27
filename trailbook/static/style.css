@@ -534,6 +534,16 @@ textarea { resize: vertical; }
 .plan-sum { font-size: 15px; }
 .plan-sum .goal-bar { margin: 4px 0 8px; }
 .plan-sum-row { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; }
+.plan-block-pick { display: flex; align-items: center; gap: 10px; }
+.plan-block-pick label { margin: 0; font-weight: 600; }
+.plan-block-pick select { flex: 1; min-width: 0; max-width: 420px; }
+.plan-block-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.plan-block-head h2 { margin: 0; font-size: 18px; color: var(--text); text-transform: none; letter-spacing: 0; }
+.plan-block-tools { display: flex; gap: 12px; font-size: 14px; }
+.plan-blocks .name b { color: var(--accent-ink); white-space: nowrap; }
+.plan-blocks .num { white-space: nowrap; text-align: right; font-weight: 600; font-size: 14px; }
+.plan-blocks .num small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }
+.plan-blocks li.on { background: var(--accent-soft); border-radius: 10px; }
 .plan-week summary { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; cursor: pointer; font-weight: 600; list-style: none; }
 .plan-week summary::-webkit-details-marker { display: none; }
 .plan-week summary::before { content: "›"; display: inline-block; width: 10px; color: var(--muted); transition: transform .15s; margin-right: -4px; }

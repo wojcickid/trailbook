@@ -3,10 +3,11 @@
 import json
 import sqlite3
 from collections.abc import Callable, Iterable
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 
 ACTIVITY_COLUMNS = (
     "id",
@@ -203,6 +204,19 @@ class Database:
             # the day a goal was set: a weekly or monthly one counts in a year's recap from then on
             if version < 10 and "created" not in {r[1] for r in conn.execute("PRAGMA table_info(goals)")}:
                 conn.execute("ALTER TABLE goals ADD COLUMN created TEXT")
+            if version < 11:
+                # named blocks of the plan ("Q4", "January"): spans of days that never overlap, so a workout
+                # belongs to the block its day falls in, whichever way it was added
+                conn.executescript(
+                    """
+                    CREATE TABLE IF NOT EXISTS plan_blocks (
+                        id    INTEGER PRIMARY KEY AUTOINCREMENT,
+                        name  TEXT NOT NULL,
+                        start TEXT NOT NULL,  -- first day, YYYY-MM-DD
+                        end   TEXT NOT NULL   -- last day, included
+                    );
+                    """
+                )
             conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
     # --- settings -----------------------------------------------------------------------------
@@ -537,6 +551,71 @@ class Database:
         with self.connect() as conn:
             conn.execute("DELETE FROM plan_workouts WHERE id = ?", (workout_id,))
 
+    # --- blocks of the plan -------------------------------------------------------------------
+
+    def plan_blocks(self) -> list[dict[str, Any]]:
+        """The blocks of the plan in day order."""
+        with self.connect() as conn:
+            return [dict(r) for r in conn.execute("SELECT * FROM plan_blocks ORDER BY start, id")]
+
+    def plan_block(self, block_id: int) -> dict[str, Any] | None:
+        with self.connect() as conn:
+            row = conn.execute("SELECT * FROM plan_blocks WHERE id = ?", (block_id,)).fetchone()
+        return dict(row) if row else None
+
+    @staticmethod
+    def _make_room(conn: sqlite3.Connection, start: str, end: str, keep: int | None = None) -> None:
+        """Cuts the days start–end out of the other blocks: one inside goes, one that overlaps is shortened,
+        one around them is split in two."""
+        day = timedelta(days=1)
+        before = (date.fromisoformat(start) - day).isoformat()
+        after = (date.fromisoformat(end) + day).isoformat()
+        rows = conn.execute(
+            "SELECT * FROM plan_blocks WHERE start <= ? AND end >= ? AND id IS NOT ?", (end, start, keep)
+        ).fetchall()
+        for b in rows:
+            if b["start"] >= start and b["end"] <= end:
+                conn.execute("DELETE FROM plan_blocks WHERE id = ?", (b["id"],))
+            elif b["start"] < start and b["end"] > end:
+                conn.execute("UPDATE plan_blocks SET end = ? WHERE id = ?", (before, b["id"]))
+                conn.execute(
+                    "INSERT INTO plan_blocks (name, start, end) VALUES (?, ?, ?)",
+                    (b["name"], after, b["end"]),
+                )
+            elif b["start"] < start:
+                conn.execute("UPDATE plan_blocks SET end = ? WHERE id = ?", (before, b["id"]))
+            else:
+                conn.execute("UPDATE plan_blocks SET start = ? WHERE id = ?", (after, b["id"]))
+
+    def add_plan_block(self, name: str, start: str, end: str) -> int:
+        """A new block over start–end (both included); the blocks it overlaps give way."""
+        with self.connect() as conn:
+            self._make_room(conn, start, end)
+            cur = conn.execute(
+                "INSERT INTO plan_blocks (name, start, end) VALUES (?, ?, ?)", (name, start, end)
+            )
+            return cur.lastrowid
+
+    def update_plan_block(self, block_id: int, name: str, start: str, end: str) -> bool:
+        with self.connect() as conn:
+            if not conn.execute("SELECT 1 FROM plan_blocks WHERE id = ?", (block_id,)).fetchone():
+                return False
+            self._make_room(conn, start, end, keep=block_id)
+            conn.execute(
+                "UPDATE plan_blocks SET name = ?, start = ?, end = ? WHERE id = ?",
+                (name, start, end, block_id),
+            )
+            return True
+
+    def delete_plan_block(self, block_id: int) -> bool:
+        """Deletes a block; its workouts stay in the plan."""
+        with self.connect() as conn:
+            return bool(conn.execute("DELETE FROM plan_blocks WHERE id = ?", (block_id,)).rowcount)
+
+    def delete_plan_blocks(self) -> None:
+        with self.connect() as conn:
+            conn.execute("DELETE FROM plan_blocks")
+
     # --- the plan in the Garmin calendar (garmin_plan) ----------------------------------------
 
     def set_garmin_sent(self, workout_id: int, schedule: int | None, sent: str | None) -> None:
@@ -631,6 +710,7 @@ class Database:
             conn.execute("DELETE FROM goal_changes")
             conn.execute("DELETE FROM goals")
             conn.execute("DELETE FROM plan_workouts")
+            conn.execute("DELETE FROM plan_blocks")
             conn.execute("DELETE FROM garmin_templates")
 
     def activity_count(self) -> int:

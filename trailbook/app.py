@@ -654,6 +654,29 @@ def create_app(
         workouts: list[WorkoutIn] = Field(max_length=1000)
         replace: bool = False  # first delete the plan between the first and the last new workout
         garmin: bool = False  # with replace: also take the deleted workouts off the Garmin calendar
+        name: str | None = Field(default=None, max_length=80)  # a block of the plan over the days covered
+
+    class BlockIn(BaseModel):
+        name: str = Field(max_length=80)
+        start: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+        end: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+    class BlockPatch(BaseModel):
+        name: str | None = Field(default=None, max_length=80)
+        start: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+        end: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+    def block_values(name: str, start: str, end: str) -> tuple[str, str, str]:
+        """A block's name and days, checked: a name, real days, the first not after the last."""
+        try:
+            first, last = date.fromisoformat(start), date.fromisoformat(end)
+        except ValueError as exc:
+            raise HTTPException(422, {"code": "date"}) from exc
+        if last < first:
+            raise HTTPException(422, {"code": "range"})
+        if not name.strip():
+            raise HTTPException(422, {"code": "name"})
+        return name.strip(), start, end
 
     class WorkoutStatus(BaseModel):
         status: str | None  # done, skipped, or None to go by the activities again
@@ -690,38 +713,89 @@ def create_app(
         return w
 
     @app.get("/api/plan")
-    def get_plan(start: str | None = None, end: str | None = None) -> dict[str, Any]:
-        """The training plan week by week, with what was done. Default range: last week, four weeks ahead
+    def get_plan(
+        start: str | None = None, end: str | None = None, block: str | None = None
+    ) -> dict[str, Any]:
+        """The training plan week by week, with what was done, and its blocks (``blocks``, each with its
+        totals). Without a range it shows one block (``block``: an id, or ``all`` for the whole plan): by
+        default the current one, else the next, else the last; with no blocks, last week, four weeks ahead
         and the whole plan around them. ``garmin`` of a workout: sent, changed (edited after sending),
         error or null (not sent)."""
         first, last = day_param(start), day_param(end)
         if first and last and (last < first or (last - first).days > 800):
             raise HTTPException(400, "invalid range")
-        result = stats.plan(db, first, last)
+        blocks = stats.plan_blocks(db)
+        chosen = None
+        if not (first or last) and block != "all":
+            if block is None:
+                chosen = stats.default_block(blocks)
+            else:
+                chosen = next((b for b in blocks if str(b["id"]) == block), None)
+                if not chosen:
+                    raise HTTPException(404, "no such block")
+        if chosen:
+            span = (chosen["start"], chosen["end"])
+            result = stats.plan(db, date.fromisoformat(span[0]), date.fromisoformat(span[1]), clip=span)
+        else:
+            result = stats.plan(db, first, last)
         for wk in result["weeks"]:
             wk["workouts"] = [with_garmin(w) for w in wk["workouts"]]
-        return result
+        return result | {"blocks": blocks, "block": chosen["id"] if chosen else None}
+
+    @app.get("/api/plan/blocks")
+    def get_plan_blocks() -> list[dict[str, Any]]:
+        """The blocks of the plan ("Q4", "January"…) in day order, each with its totals and ``when``:
+        past, current or next."""
+        return stats.plan_blocks(db)
+
+    @app.post("/api/plan/blocks")
+    def add_plan_block(body: BlockIn) -> dict[str, int]:
+        """A named block over its days; blocks never overlap, so the ones it covers give way (shortened,
+        split or deleted). Its workouts are the ones on its days, however they were added."""
+        return {"id": db.add_plan_block(*block_values(body.name, body.start, body.end))}
+
+    @app.patch("/api/plan/blocks/{block_id}")
+    def edit_plan_block(block_id: int, body: BlockPatch) -> dict[str, bool]:
+        """Renames a block or moves its days (the blocks it then overlaps give way)."""
+        old = db.plan_block(block_id)
+        if not old:
+            raise HTTPException(404, "no such block")
+        values = block_values(body.name or old["name"], body.start or old["start"], body.end or old["end"])
+        db.update_plan_block(block_id, *values)
+        return {"ok": True}
+
+    @app.delete("/api/plan/blocks/{block_id}")
+    def delete_plan_block(block_id: int) -> dict[str, bool]:
+        """Deletes a block; its workouts stay in the plan."""
+        if not db.delete_plan_block(block_id):
+            raise HTTPException(404, "no such block")
+        return {"ok": True}
 
     @app.post("/api/plan")
     def add_plan(body: PlanIn) -> dict[str, Any]:
         """Adds workouts, one or a whole plan; with ``replace`` the days they cover are planned anew (and with
         ``garmin`` the replaced workouts are also taken off the Garmin calendar)."""
         rows = [workout_row(w) for w in body.workouts]
+        name = (body.name or "").strip()
+        days = sorted(r["date"] for r in rows)
         gone = db.replaced_workouts(rows) if body.replace else []
         ids = db.add_workouts(rows, body.replace)
         plan_sender.forget(gone, body.garmin)
-        return {"ids": ids}
+        block = db.add_plan_block(name, days[0], days[-1]) if name and days else None
+        return {"ids": ids, "block": block}
 
     @app.delete("/api/plan")
     def delete_plan(
         start: str | None = None, end: str | None = None, from_garmin: bool = Query(False, alias="garmin")
     ) -> dict[str, int]:
-        """Deletes the plan between two days, by default all of it; with ``garmin`` also from the Garmin
-        calendar (otherwise the entries sent there stay)."""
+        """Deletes the plan between two days, by default all of it (its blocks too); with ``garmin`` also
+        from the Garmin calendar (otherwise the entries sent there stay)."""
         first, last = day_param(start), day_param(end)
         span = (first and first.isoformat(), last and last.isoformat())
         gone = db.workouts(*span)
         deleted = db.delete_workouts(*span)
+        if not (first or last):
+            db.delete_plan_blocks()
         plan_sender.forget(gone, from_garmin)
         return {"deleted": deleted}
 

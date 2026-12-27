@@ -2992,6 +2992,7 @@ const planWhat = (w) => [w.distance ? distance(w.distance, w.distance % 1000 ? 1
 const doneDistance = (w) => w.activities.reduce((s, a) => s + a.distance, 0);
 let planOpen = null; // the workout whose details are shown
 let planWorkouts = []; // all workouts shown, to ask about Garmin before deleting them
+let planBlock = null; // the block shown: null for the one the server picks (current, next, last), "all" or an id
 
 // workout steps (trailbook/garmin_plan.py) as readable lines
 const stepTime = (s) => (s < 60 ? `${s} s` : s >= 3600 ? hours(s) : s % 60 ? `${mmss(s)} min` : `${s / 60} min`);
@@ -3069,35 +3070,84 @@ function weekCard(wk, today) {
   </details>`;
 }
 
+// a block's days, e.g. "18 Oct – 27 Dec 2026"
+const blockDays = (b) => `${planDay(b.start, { day: "numeric", month: "short" })} – ${planDay(b.end, { day: "numeric", month: "short", year: "numeric" })}`;
+
+// one line per block: its days and how it went (or how much it plans, before it starts)
+function blockList(p) {
+  if (!p.blocks.length) return "";
+  const line = (b) => {
+    const tt = b.totals, started = b.when !== "next";
+    const km = started ? `${distance(tt.done_distance)} / ${distance(tt.planned_to_date)}` : distance(tt.planned_distance);
+    return `<li class="plan-block-line${b.id === p.block ? " on" : ""}" data-block="${b.id}">
+      <span class="main"><div class="name">${esc(b.name)}${b.when === "current" ? ` <b>· ${esc(t("plan.block_current"))}</b>` : ""}</div>
+        <div class="meta">${esc(blockDays(b))}</div></span>
+      <span class="num">${km}${started && tt.past_count ? `<small>${tt.past_done} / ${tt.past_count}</small>` : ""}</span></li>`;
+  };
+  return `<section class="card"><h2>${esc(t("plan.blocks"))}</h2><ul class="list plan-blocks">${p.blocks.map(line).join("")}</ul></section>`;
+}
+
 async function renderPlan() {
   const view = $("#view");
-  const p = await viewApi("/api/plan");
+  let p;
+  try {
+    p = await viewApi(planBlock === null ? "/api/plan" : `/api/plan?block=${planBlock}`);
+  } catch (err) {
+    if (err.status !== 404) throw err;
+    planBlock = null; // the block is gone: back to the one the server picks
+    return renderPlan();
+  }
   const all = p.weeks.flatMap((wk) => wk.workouts);
   planWorkouts = all;
   const tot = p.totals;
+  const block = p.blocks.find((b) => b.id === p.block);
   detailPool = p.weeks.flatMap((wk) => [...wk.workouts.flatMap((w) => w.activities), ...wk.extra]);
   view.innerHTML = `<div class="acts-head"><h1>${esc(t("plan.title"))}</h1>
       <div class="plan-actions"><button class="primary" id="pAdd">+ ${esc(t("plan.add"))}</button><button id="pImport">${esc(t("plan.import"))}</button>${onGarmin() && p.range ? `<button id="pGarmin">⌚ ${esc(t("plan.garmin.send_plan"))}</button>` : ""}</div></div>
     <div class="grid" style="max-width:860px">
       ${garminLine()}
       <div id="gPlanLine">${garminPlanLine()}</div>
+      ${p.blocks.length ? `<div class="plan-block-pick"><label for="pBlock">${esc(t("plan.block"))}</label><select id="pBlock">
+        ${p.blocks.map((b) => `<option value="${b.id}"${b.id === p.block ? " selected" : ""}>${esc(b.name)} · ${esc(blockDays(b))}</option>`).join("")}
+        <option value="all"${block ? "" : " selected"}>${esc(t("plan.block_all"))}</option></select></div>` : ""}
       ${p.range ? `<section class="card plan-sum">
-        <div class="muted">${esc(planDay(p.range.first, { day: "numeric", month: "short" }))} – ${esc(planDay(p.range.last, { day: "numeric", month: "short", year: "numeric" }))}</div>
+        ${block ? `<div class="plan-block-head"><h2>${esc(block.name)}</h2><span class="plan-block-tools"><button class="link" id="pRename">${esc(t("plan.block_rename"))}</button><button class="link danger-link" id="pUnblock">${esc(t("plan.block_delete"))}</button></span></div>
+        <div class="muted">${esc(blockDays(block))}</div>`
+        : `<div class="muted">${esc(planDay(p.range.first, { day: "numeric", month: "short" }))} – ${esc(planDay(p.range.last, { day: "numeric", month: "short", year: "numeric" }))}</div>`}
         <div class="plan-sum-row"><span>${esc(t("plan.planned_km"))}</span><b class="num">${distance(tot.planned_distance)}</b></div>
         <div class="plan-sum-row"><span>${esc(t("plan.to_date"))}</span><b class="num">${distance(tot.done_distance)} / ${distance(tot.planned_to_date)}</b></div>
         ${tot.planned_to_date ? `<div class="goal-bar small"><div style="width:${Math.min(100, (tot.done_distance / tot.planned_to_date) * 100)}%"></div></div>` : ""}
         <div class="plan-sum-row"><span>${esc(t("plan.workouts_done"))}</span><b class="num">${tot.past_done} / ${tot.past_count}</b></div>
       </section>` : `<div class="card muted">${esc(t("plan.empty"))}</div>`}
-      ${all.length ? p.weeks.map((wk) => weekCard(wk, p.today)).join("") : ""}
+      ${all.length ? p.weeks.map((wk) => weekCard(wk, p.today)).join("") : block ? `<div class="card muted">${esc(t("plan.block_empty"))}</div>` : ""}
+      ${blockList(p)}
       ${p.range ? `<div><button class="danger" id="pClear">${esc(t("plan.delete_all"))}</button></div>` : ""}
     </div>`;
+  const pick = (value) => { planBlock = value; planOpen = null; renderPlan(); };
+  if ($("#pBlock")) $("#pBlock").onchange = (e) => pick(e.target.value === "all" ? "all" : +e.target.value);
+  view.querySelectorAll("[data-block]").forEach((li) => (li.onclick = () => pick(+li.dataset.block)));
+  if (block) {
+    $("#pRename").onclick = async () => {
+      const name = prompt(t("plan.block_rename_prompt"), block.name);
+      if (!name?.trim() || name.trim() === block.name) return;
+      await api("PATCH", `/api/plan/blocks/${block.id}`, { name: name.trim().slice(0, 80) });
+      renderPlan();
+    };
+    $("#pUnblock").onclick = async () => {
+      if (!confirm(t("plan.block_delete_confirm", { name: block.name }))) return;
+      await api("DELETE", `/api/plan/blocks/${block.id}`);
+      planBlock = null;
+      renderPlan();
+    };
+  }
   $("#pAdd").onclick = () => workoutForm();
   bindGarminLine(view);
   $("#pImport").onclick = () => importPlanForm();
   if ($("#pGarmin")) $("#pGarmin").onclick = () => garminSendForm(p);
   if ($("#pClear")) $("#pClear").onclick = async () => {
     if (!confirm(t("plan.delete_all_confirm"))) return;
-    const fromGarmin = askGarminToo(all);
+    const whole = block ? (await api("GET", "/api/plan?block=all")).weeks.flatMap((wk) => wk.workouts) : all;
+    const fromGarmin = askGarminToo(whole);
     await api("DELETE", `/api/plan${fromGarmin ? "?garmin=true" : ""}`);
     if (fromGarmin) watchGarminPlan();
     renderPlan();
@@ -3329,12 +3379,18 @@ function importPlanForm() {
  {"date": "2026-10-19", "kind": "strength", "minutes": 20}]</pre>
     <label for="iFile" class="button">${esc(t("plan.import_file"))}</label><input id="iFile" type="file" accept=".json,application/json" hidden>
     <label for="iText">JSON</label><textarea id="iText" rows="8" spellcheck="false"></textarea>
+    <label for="iName">${esc(t("plan.import_name"))}</label><input id="iName" maxlength="80" autocomplete="off" placeholder="${esc(t("plan.import_name_hint"))}">
     <label class="goal-dash" style="margin-top:10px"><input type="checkbox" id="iReplace" checked> ${esc(t("plan.import_replace"))}</label>
     <div class="msg bad" id="iMsg" role="alert"></div>
     <div class="dialog-buttons"><button type="button" id="iCancel">${esc(t("manual.cancel"))}</button><button class="primary" id="iSave">${esc(t("plan.import_button"))}</button></div>
   </form>`;
   document.body.append(dlg);
-  $("#iFile", dlg).onchange = async (e) => { const f = e.target.files[0]; if (f) $("#iText", dlg).value = await f.text(); };
+  // a plan file may carry its block's name: {"name": "January", "workouts": [...]}
+  const nameFromJson = () => {
+    try { const n = JSON.parse($("#iText", dlg).value)?.name; if (typeof n === "string" && !$("#iName", dlg).value) $("#iName", dlg).value = n.slice(0, 80); } catch { /* not JSON yet */ }
+  };
+  $("#iText", dlg).oninput = nameFromJson;
+  $("#iFile", dlg).onchange = async (e) => { const f = e.target.files[0]; if (f) { $("#iText", dlg).value = await f.text(); nameFromJson(); } };
   dlg.addEventListener("close", () => dlg.remove());
   $("#iCancel", dlg).onclick = () => dlg.close();
   dlg.showModal();
@@ -3343,11 +3399,15 @@ function importPlanForm() {
     let workouts;
     try { workouts = readPlanJson($("#iText", dlg).value); } catch (err) { $("#iMsg", dlg).textContent = t("plan.import_error", { detail: err.message }); return; }
     const replace = $("#iReplace", dlg).checked, days = workouts.map((w) => w.date).sort();
-    const fromGarmin = replace && askGarminToo(planWorkouts.filter((w) => w.date >= days[0] && w.date <= days[days.length - 1]));
+    const name = $("#iName", dlg).value.trim() || null;
     try {
-      await api("POST", "/api/plan", { workouts, replace, garmin: fromGarmin });
+      // the workouts the import replaces, whichever block is on screen: are they on Garmin?
+      const covered = replace ? (await api("GET", `/api/plan?start=${days[0]}&end=${days[days.length - 1]}`)).weeks.flatMap((wk) => wk.workouts) : [];
+      const fromGarmin = replace && askGarminToo(covered.filter((w) => w.date >= days[0] && w.date <= days[days.length - 1]));
+      const r = await api("POST", "/api/plan", { workouts, replace, garmin: fromGarmin, name });
       dlg.close();
       if (fromGarmin) watchGarminPlan();
+      planBlock = r.block ?? planBlock;
       renderPlan();
     } catch (err) {
       $("#iMsg", dlg).textContent = t("plan.import_error", { detail: JSON.stringify(err.body?.detail ?? err.message).slice(0, 200) });

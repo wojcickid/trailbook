@@ -157,3 +157,120 @@ def test_demo_has_a_plan_and_leaving_it_clears_the_plan(client):
     assert client.get("/api/dashboard").json()["plan"]["week"]["workouts"] == 5
     client.post("/api/reset")
     assert client.get("/api/plan").json()["range"] is None
+
+
+def test_plan_blocks_never_overlap(tmp_path):
+    db = Database(tmp_path / "t.db")
+    q4 = db.add_plan_block("Q4", "2026-10-18", "2026-12-31")
+    january = db.add_plan_block("January", "2026-12-28", "2027-01-31")  # starts before Q4 ends
+    spans = [(b["name"], b["start"], b["end"]) for b in db.plan_blocks()]
+    assert spans == [("Q4", "2026-10-18", "2026-12-27"), ("January", "2026-12-28", "2027-01-31")]
+
+    db.add_plan_block("Holiday", "2027-01-10", "2027-01-15")  # inside January: splits it in two
+    spans = [(b["name"], b["start"], b["end"]) for b in db.plan_blocks()]
+    assert spans[1:] == [
+        ("January", "2026-12-28", "2027-01-09"),
+        ("Holiday", "2027-01-10", "2027-01-15"),
+        ("January", "2027-01-16", "2027-01-31"),
+    ]
+    db.add_plan_block("Winter", "2026-12-01", "2027-01-20")  # covers some blocks whole, cuts the others
+    spans = [(b["name"], b["start"], b["end"]) for b in db.plan_blocks()]
+    assert spans == [
+        ("Q4", "2026-10-18", "2026-11-30"),
+        ("Winter", "2026-12-01", "2027-01-20"),
+        ("January", "2027-01-21", "2027-01-31"),
+    ]
+    assert db.plan_block(january) is None  # the first January block was inside Winter
+
+    # moving a block's days: the others give way, the block itself is not cut
+    assert db.update_plan_block(q4, "Autumn", "2026-10-18", "2026-12-10")
+    spans = [(b["name"], b["start"], b["end"]) for b in db.plan_blocks()]
+    assert spans[:2] == [("Autumn", "2026-10-18", "2026-12-10"), ("Winter", "2026-12-11", "2027-01-20")]
+    assert not db.update_plan_block(999, "x", "2026-01-01", "2026-01-02")
+    assert db.delete_plan_block(q4) and not db.delete_plan_block(q4)
+
+
+def test_plan_block_totals_and_the_block_shown_first(tmp_path):
+    db = Database(tmp_path / "t.db")
+    db.add_workouts(
+        [
+            workout("2026-10-14", km=10),  # Q4: Wednesday of the week before TODAY
+            workout("2026-10-18", "long", km=16),  # Q4: Sunday
+            workout("2026-10-20", km=8),  # January (made-up dates): Tuesday of TODAY's week
+            workout("2026-10-24", km=5),
+        ]
+    )
+    db.upsert_activities([run(1, "2026-10-14", 10), run(2, "2026-10-18", 15), run(3, "2026-10-20", 8)])
+    db.add_plan_block("Q4", "2026-10-14", "2026-10-18")
+    db.add_plan_block("Next", "2026-10-19", "2026-10-31")
+
+    blocks = stats.plan_blocks(db, TODAY)
+    assert [(b["name"], b["when"]) for b in blocks] == [("Q4", "past"), ("Next", "current")]
+    q4, nxt = (b["totals"] for b in blocks)
+    assert (q4["planned_distance"], q4["done_distance"], q4["past_done"], q4["past_count"]) == (
+        26000,
+        25000,
+        2,
+        2,
+    )
+    # only the block's days: the run on Tuesday counts, the 15 km on Sunday (Q4) does not
+    assert (nxt["planned_distance"], nxt["done_distance"], nxt["planned_to_date"]) == (13000, 8000, 8000)
+    assert stats.default_block(blocks)["name"] == "Next"
+    assert stats.default_block([b | {"when": "past"} for b in blocks])["name"] == "Next"  # the last one
+    later = [blocks[0], blocks[1] | {"when": "next"}]
+    assert stats.default_block(later)["name"] == "Next"
+    assert stats.default_block([]) is None
+
+    # a week cut by a block shows only the block's days
+    p = stats.plan(db, date(2026, 10, 12), date(2026, 10, 18), TODAY, clip=("2026-10-14", "2026-10-18"))
+    assert [w["date"] for w in p["weeks"][0]["workouts"]] == ["2026-10-14", "2026-10-18"]
+    p = stats.plan(db, date(2026, 10, 12), date(2026, 10, 25), TODAY, clip=("2026-10-19", "2026-10-31"))
+    assert [w["date"] for wk in p["weeks"] for w in wk["workouts"]] == ["2026-10-20", "2026-10-24"]
+
+
+def test_plan_block_endpoints(client):
+    today = date.today()
+    day = lambda n: (today + timedelta(days=n)).isoformat()  # noqa: E731
+    old = {"workouts": [workout(day(-20), km=8), workout(day(-15), km=10)], "name": "  Autumn  "}
+    r = client.post("/api/plan", json=old).json()
+    assert len(r["ids"]) == 2 and r["block"]
+    new = {"workouts": [workout(day(-2), km=6), workout(day(10), km=12)], "name": "Now"}
+    now_id = client.post("/api/plan", json=new).json()["block"]
+    assert client.post("/api/plan", json={"workouts": [workout(day(30), km=5)]}).json()["block"] is None
+
+    p = client.get("/api/plan").json()  # opens on the current block, only its days
+    assert p["block"] == now_id and [b["name"] for b in p["blocks"]] == ["Autumn", "Now"]
+    assert [w["date"] for wk in p["weeks"] for w in wk["workouts"]] == [day(-2), day(10)]
+    assert p["totals"]["planned_distance"] == 18000 and p["range"]["first"] == day(-20)
+    whole = client.get("/api/plan?block=all").json()
+    assert whole["block"] is None and sum(len(wk["workouts"]) for wk in whole["weeks"]) == 5
+    autumn = client.get(f"/api/plan?block={r['block']}").json()
+    assert [w["date"] for wk in autumn["weeks"] for w in wk["workouts"]] == [day(-20), day(-15)]
+    assert client.get("/api/plan?block=999").status_code == 404
+    ranged = client.get(f"/api/plan?start={day(-20)}&end={day(-14)}").json()  # a range: no block
+    assert ranged["block"] is None and len(ranged["blocks"]) == 2
+
+    assert client.patch(f"/api/plan/blocks/{now_id}", json={"name": "January"}).status_code == 200
+    blocks = client.get("/api/plan/blocks").json()
+    assert [(b["name"], b["when"]) for b in blocks] == [("Autumn", "past"), ("January", "current")]
+    assert client.patch(f"/api/plan/blocks/{now_id}", json={"name": " "}).status_code == 422
+    assert client.patch(f"/api/plan/blocks/{now_id}", json={"end": day(-30)}).status_code == 422
+    assert client.patch("/api/plan/blocks/999", json={"name": "x"}).status_code == 404
+    assert (
+        client.post("/api/plan/blocks", json={"name": "x", "start": day(1), "end": day(0)}).status_code == 422
+    )
+    assert (
+        client.post("/api/plan/blocks", json={"name": "x", "start": "2026-02-30", "end": day(0)}).status_code
+        == 422
+    )
+    extra = client.post("/api/plan/blocks", json={"name": "Later", "start": day(25), "end": day(35)}).json()[
+        "id"
+    ]
+    assert [b["name"] for b in client.get("/api/plan/blocks").json()] == ["Autumn", "January", "Later"]
+
+    # deleting a block keeps its workouts; deleting the whole plan takes the blocks too
+    assert client.delete(f"/api/plan/blocks/{extra}").status_code == 200
+    assert client.delete(f"/api/plan/blocks/{extra}").status_code == 404
+    assert sum(len(wk["workouts"]) for wk in client.get("/api/plan?block=all").json()["weeks"]) == 5
+    client.delete("/api/plan")
+    assert client.get("/api/plan/blocks").json() == []

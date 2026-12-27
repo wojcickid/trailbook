@@ -6,6 +6,15 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Blocks of the training plan: give an import a name ("Q4 2026", "January 2027") – or put `"name"` in
+  the plan file next to `"workouts"` – and its days become a named block. The plan opens on the current
+  block (else the next, else the last) with that block's totals and weeks; a picker switches to another
+  block or the whole plan, and a list shows every block with its kilometres and workouts done. Blocks
+  never overlap: a new one shortens, splits or replaces those it covers. A block can be renamed or
+  deleted (its workouts stay). API: `GET/POST /api/plan/blocks`, `PATCH/DELETE /api/plan/blocks/{id}`,
+  `GET /api/plan?block=<id>|all`, `name` in `POST /api/plan`.
+
 ## [0.30.2] - 2026-12-16
 
 ### Fixed
