@@ -6,6 +6,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-28
+
 ### Added
 - Blocks of the training plan: give an import a name ("Q4 2026", "January 2027") – or put `"name"` in
   the plan file next to `"workouts"` – and its days become a named block. The plan opens on the current
