@@ -6,7 +6,7 @@ Thanks for your interest! Issues and pull requests are welcome.
 
 ```sh
 python -m venv .venv && . .venv/bin/activate
-pip install -e ".[dev]"
+pip install -e ".[dev,garmin]"
 TRAILBOOK_DEMO=1 TRAILBOOK_DATA_DIR=/tmp/trailbook python -m trailbook
 ```
 

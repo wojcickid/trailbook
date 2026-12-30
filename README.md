@@ -232,7 +232,7 @@ Requires Python 3.12+.
 
 ```sh
 python -m venv .venv && . .venv/bin/activate
-pip install -e ".[dev]"
+pip install -e ".[dev,garmin]"
 TRAILBOOK_DEMO=1 python -m trailbook      # http://localhost:8080
 pytest                                    # tests
 ruff check . && ruff format --check .     # lint
