@@ -663,7 +663,7 @@
   "filter.save_home": "Remember as home",
   "filter.replace_home": "Set as the new home",
   "filter.apply": "Filter",
-  "set.home": "Home (start place filter in Activities)",
+  "set.home": "Home",
   "set.home_set": "Set: {lat}, {lon}",
   "set.home_none": "Not set – mark it with a pin in Activities.",
   "set.home_forget": "Forget",
@@ -789,5 +789,14 @@
   "set.order_down": "Move {name} down",
   "set.order_reset": "Default order",
   "dash.block.summary": "Week, month, year, all time",
-  "dash.block.weekly": "Weekly chart and recent activities"
+  "dash.block.weekly": "Weekly chart and recent activities",
+  "set.language_units": "Language and units",
+  "set.home_hint": "The start place you can filter Activities by; routes for planned workouts are looked up from it too.",
+  "set.home_unset": "Not set",
+  "set.dashboard_sub": "Default group, order of blocks",
+  "set.garmin_off": "Not connected",
+  "set.import_sub": "Last import: {when}",
+  "set.import_none": "ZIP file or activities.csv",
+  "set.data": "Data",
+  "set.data_sub": "Activities: {n}"
 }

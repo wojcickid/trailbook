@@ -601,6 +601,28 @@ textarea { resize: vertical; }
 .pw-advanced textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
 .pw-hint { font-size: 12px; margin: 4px 0 0; overflow-wrap: anywhere; }
 
+/* settings: a list of sections like on a phone; the picked one on its own screen, beside the list on wide ones */
+.set-list, .set-pane { min-width: 0; }
+.set-list nav { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.set-group { padding: 4px; border-radius: 22px; }
+.set-row { display: flex; align-items: center; gap: 14px; padding: 11px 12px; border-radius: 18px; color: var(--text); text-decoration: none; }
+.set-row:active { background: var(--accent-soft); }
+.set-ico { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; color: #fff; }
+.set-ico svg { width: 20px; height: 20px; }
+.set-text { min-width: 0; }
+.set-text b, .set-text small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.set-text b { font-weight: 600; }
+.set-text small { font-size: 13px; color: var(--muted); }
+.set-hint { margin: 0 0 12px; font-size: 14px; color: var(--muted); }
+.set-pane .card > label:first-child { margin-top: 0; }
+@media (max-width: 899px) { .settings.picked .set-list, .settings:not(.picked) .set-pane { display: none; } }
+@media (min-width: 900px) {
+  .settings { display: grid; grid-template-columns: minmax(260px, 360px) minmax(0, 640px); gap: 28px; align-items: start; }
+  .set-pane .back { display: none; }
+  .set-row:hover { background: var(--bg); }
+  .set-row.on { background: var(--accent-soft); }
+}
+
 /* theme picker (Settings) */
 .themes { display: flex; flex-wrap: wrap; gap: 8px; }
 .themes button { display: flex; align-items: center; gap: 8px; padding: 8px 12px; font-weight: 500; }

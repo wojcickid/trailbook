@@ -2936,7 +2936,7 @@ function bindGarminLogin(onDone) {
 function garminCard() {
   const g = status.garmin;
   if (!g || ["demo", "strava"].includes(status.mode)) return "";
-  if (!g.connected) return `<section class="card"><h3>⌚ ${esc(t("garmin.title"))}</h3>${garminLoginForm(g)}</section>`;
+  if (!g.connected) return `<section class="card">${garminLoginForm(g)}</section>`;
   const hours = Array.from({ length: 24 }, (_, h) => `<option value="${h}">${pad(h)}:00</option>`).join("");
   const lines = [
     g.last_run ? `${esc(t("garmin.last", { when: sinceLabel(g.last_run) }))}${g.error ? "" : ` · ${esc(t("garmin.added", { n: g.added }))}${g.replaced ? ` · ${esc(t("garmin.replaced", { n: g.replaced }))}` : ""}${g.weights ? ` · ${esc(t("garmin.weights", { n: g.weights }))}` : ""}`}` : esc(t("garmin.never")),
@@ -2944,8 +2944,8 @@ function garminCard() {
     g.since ? esc(t("garmin.since", { date: date(g.since) })) : "",
     g.routes_left ? esc(t("garmin.routes_left", { n: g.routes_left })) : "",
   ].filter(Boolean);
-  return `<section class="card"><h3>⌚ ${esc(t("garmin.title"))}</h3>
-    <p style="font-size:14px">${lines.join("<br>")}</p>
+  return `<section class="card">
+    <p style="font-size:14px;margin-top:0">${lines.join("<br>")}</p>
     ${g.error ? `<p class="msg bad">${esc(garminError(g))}</p>` : ""}
     <label for="gHour">${esc(t("garmin.daily"))}</label>
     <select id="gHour"><option value="">${esc(t("garmin.daily_off"))}</option>${hours}</select>
@@ -3642,17 +3642,6 @@ function orderList(kind) {
     ${status.settings[o.setting] ? `<button type="button" class="link" data-order-reset="${kind}">${esc(t("set.order_reset"))}</button>` : ""}`;
 }
 
-function orderCard() {
-  return `<section class="card">
-    <h3>${esc(t("set.order_nav"))}</h3>
-    <p class="muted" style="font-size:14px">${esc(t("set.order_nav_hint", { n: NAV_BAR }))}</p>
-    ${orderList("nav")}
-    <h3 style="margin-top:22px">${esc(t("set.order_dashboard"))}</h3>
-    <p class="muted" style="font-size:14px">${esc(t("set.order_dashboard_hint"))}</p>
-    ${orderList("dashboard")}
-  </section>`;
-}
-
 async function saveOrder(kind, order, focus) {
   const o = ORDERS[kind];
   status.settings[o.setting] = order;
@@ -3662,7 +3651,7 @@ async function saveOrder(kind, order, focus) {
   await api("PUT", "/api/settings", { [o.setting]: order });
 }
 
-function bindOrderCard() {
+function bindOrderLists() {
   document.querySelectorAll(".order-list [data-move]").forEach((b) => (b.onclick = () => {
     const kind = b.closest("[data-order]").dataset.order, o = ORDERS[kind];
     const keys = ordered(o.keys(), status.settings[o.setting]);
@@ -3673,59 +3662,150 @@ function bindOrderCard() {
   document.querySelectorAll("[data-order-reset]").forEach((b) => (b.onclick = () => saveOrder(b.dataset.orderReset, null)));
 }
 
-function renderSettings() {
-  const s = status;
-  const name = s.athlete ? [s.athlete.firstname, s.athlete.lastname].filter(Boolean).join(" ") : "";
-  const last = s.sync.last_success ? new Date(s.sync.last_success * 1000).toLocaleString(lang) : t("set.never");
-  $("#view").innerHTML = `<h1>${esc(t("set.title"))}</h1>
-    <div class="grid" style="max-width:640px">
-      <section class="card">
-        <label for="lang">${esc(t("set.language"))}</label>
-        <select id="lang"><option value="en">English</option><option value="pl">Polski</option></select>
-        <label for="units">${esc(t("set.units"))}</label>
-        <select id="units"><option value="metric">${esc(t("set.metric"))}</option><option value="imperial">${esc(t("set.imperial"))}</option></select>
-        <label id="themeLbl">${esc(t("set.theme"))}</label>
-        <div class="themes" role="radiogroup" aria-labelledby="themeLbl">${Object.entries(THEMES).map(([k, c]) => `<button type="button" role="radio" data-theme-pick="${k}"
-          aria-checked="${k === (s.settings.theme || "forest")}" class="${k === (s.settings.theme || "forest") ? "on" : ""}"><span class="dot" style="background:${c}"></span>${esc(t(`theme.${k}`))}</button>`).join("")}</div>
+// ---------- settings: a list of sections, each on its own screen (#settings/<section>) ----------
+
+// Phones show the list or one section; wide screens show both, with the first section open by default.
+// `sub` is the line under the name in the list (the current value), `html` the content of the screen.
+const setIcon = (paths) => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
+const setHint = (key, vars) => `<p class="set-hint">${esc(t(key, vars))}</p>`;
+const stamp = (seconds) => new Date(seconds * 1000).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" });
+const SETTINGS = {
+  theme: {
+    group: "look", color: "#8a5cd1", icon: '<path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-1 2-2 0-1.5-1-1.7-1-2.8 0-.9.7-1.7 1.7-1.7H17a4 4 0 0 0 4-4C21 6.3 17 3 12 3z"/><circle cx="7.5" cy="11" r=".6"/><circle cx="11" cy="7.5" r=".6"/><circle cx="15.5" cy="8.5" r=".6"/>',
+    title: () => t("set.theme"), sub: () => t(`theme.${status.settings.theme || "forest"}`),
+    html: () => `<section class="card"><div class="themes" role="radiogroup" aria-label="${esc(t("set.theme"))}">${Object.entries(THEMES).map(([k, c]) => {
+      const on = k === (status.settings.theme || "forest");
+      return `<button type="button" role="radio" data-theme-pick="${k}" aria-checked="${on}" class="${on ? "on" : ""}"><span class="dot" style="background:${c}"></span>${esc(t(`theme.${k}`))}</button>`;
+    }).join("")}</div></section>`,
+  },
+  language: {
+    group: "look", color: "#2f7fd6", icon: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
+    title: () => t("set.language_units"), sub: () => `${lang === "pl" ? "Polski" : "English"} · ${t(`set.${units}`)}`,
+    html: () => `<section class="card">
+      <label for="lang">${esc(t("set.language"))}</label>
+      <select id="lang"><option value="en">English</option><option value="pl">Polski</option></select>
+      <label for="units">${esc(t("set.units"))}</label>
+      <select id="units"><option value="metric">${esc(t("set.metric"))}</option><option value="imperial">${esc(t("set.imperial"))}</option></select>
+    </section>`,
+  },
+  home: {
+    group: "look", color: "#d9822b", icon: '<path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10"/><path d="M10 20v-6h4v6"/>',
+    title: () => t("set.home"), sub: () => homeText() || t("set.home_unset"),
+    html: () => `<section class="card">${setHint("set.home_hint")}
+      <p style="margin:0">${status.settings.home
+        ? `${esc(homeText())} · <button class="link danger-link" id="forgetHome">${esc(t("set.home_forget"))}</button>`
+        : esc(t("set.home_none"))}</p></section>`,
+  },
+  nav: {
+    group: "order", color: "#2a9d74", icon: '<path d="M4 6h10M4 12h10M4 18h10"/><path d="m17 9 2.5-3L22 9M17 15l2.5 3 2.5-3"/>',
+    title: () => t("set.order_nav"), sub: () => ordered(NAV_VIEWS, status.settings.nav_order).slice(0, 3).map(ORDERS.nav.label).join(", ") + "…",
+    html: () => `<section class="card">${setHint("set.order_nav_hint", { n: NAV_BAR })}${orderList("nav")}</section>`,
+  },
+  dashboard: {
+    group: "order", color: "#1f8fa3", icon: '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
+    title: () => t("nav.dashboard"), sub: () => t("set.dashboard_sub"),
+    html: () => `<section class="card">
         <label for="defGroup">${esc(t("set.default_group"))}</label>
         <select id="defGroup"><option value="auto">${esc(t("set.group_auto"))}</option>
           ${[...GROUP_ORDER, "all"].map((g) => `<option value="${g}">${esc(t(`group.${g}`))}</option>`).join("")}</select>
-        <label>${esc(t("set.home"))}</label>
-        <p class="muted" style="font-size:14px;margin:0">${s.settings.home
-          ? `${esc(t("set.home_set", { lat: nf(s.settings.home.lat, 4), lon: nf(s.settings.home.lon, 4) }))} · <button class="link danger-link" id="forgetHome">${esc(t("set.home_forget"))}</button>`
-          : esc(t("set.home_none"))}</p>
       </section>
-      ${orderCard()}
-      <section class="card">
-        <h3>${esc(t("set.connection"))}</h3>
-        ${s.mode === "strava" ? `<p>${esc(t("set.athlete", { name }))}<br><span class="muted">${esc(t("set.last_sync", { when: last }))}</span></p>
-          <button id="syncNow">${esc(t("set.sync_now"))}</button>` : `<p>${esc(t(s.mode === "archive" ? (s.garmin?.connected ? "set.archive_garmin_mode" : "set.archive_mode") : s.mode === "garmin" ? "set.garmin_mode" : "set.demo_active"))}</p>`}
-        <div style="margin-top:14px"><button class="danger" id="reset">${esc(t(s.mode === "demo" ? "set.reset_demo" : "set.reset"))}</button></div>
-      </section>
-      ${garminCard()}
-      <section class="card">
-        <h3>${esc(t("set.import"))}</h3>
-        <p class="muted" style="font-size:14px">${esc(t("set.import_hint"))}</p>
-        ${sourcesCard()}
-        ${s.last_import ? `<p class="muted" style="font-size:14px">${esc(t("set.last_import", { when: new Date(s.last_import.at * 1000).toLocaleString(lang), n: s.last_import.count }))}</p>` : ""}
-        ${uploadWidget()}
-      </section>
-      <section class="card">
-        <h3>${esc(t("set.about"))}</h3>
-        <p class="muted"><button class="version-link" data-changelog>${esc(t("set.version", { version: s.version }))}</button> · MIT${s.mode === "strava" ? ` · <span>${esc(t("powered"))}</span>` : ""}</p>
-      </section>
+      <section class="card"><h3>${esc(t("set.order_dashboard"))}</h3>${setHint("set.order_dashboard_hint")}${orderList("dashboard")}</section>`,
+  },
+  strava: {
+    group: "data", color: "#e2570f", icon: '<path d="M20 11a8 8 0 0 0-14.5-4L3 9.5M3 4v5.5h5.5M4 13a8 8 0 0 0 14.5 4l2.5-2.5M21 20v-5.5h-5.5"/>',
+    shown: () => status.mode === "strava",
+    title: () => t("set.connection"), sub: () => t("set.last_sync", { when: lastSync() }),
+    html: () => {
+      const name = status.athlete ? [status.athlete.firstname, status.athlete.lastname].filter(Boolean).join(" ") : "";
+      return `<section class="card"><p style="margin-top:0">${esc(t("set.athlete", { name }))}<br><span class="muted">${esc(t("set.last_sync", { when: lastSync() }))}</span></p>
+        <button class="primary" id="syncNow">${esc(t("set.sync_now"))}</button></section>`;
+    },
+  },
+  garmin: {
+    group: "data", color: "#3b6fb5", icon: '<circle cx="12" cy="12" r="6"/><path d="M12 9.5V12l1.5 1.5M9 6.5 9.7 2.5h4.6L15 6.5M9 17.5l.7 4h4.6l.7-4"/>',
+    shown: () => !!garminCard(),
+    title: () => t("garmin.title"), sub: () => {
+      const g = status.garmin;
+      return !g.connected ? t("set.garmin_off") : g.error ? t("garmin.line_error") : g.last_run ? t("garmin.last", { when: sinceLabel(g.last_run) }) : t("garmin.never");
+    },
+    html: garminCard,
+  },
+  import: {
+    group: "data", color: "#6a7f2b", icon: '<path d="M12 15V4M7.5 8.5 12 4l4.5 4.5"/><path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/>',
+    title: () => t("set.import"), sub: () => (status.last_import ? t("set.import_sub", { when: stamp(status.last_import.at) }) : t("set.import_none")),
+    html: () => `<section class="card">${setHint("set.import_hint")}
+      ${sourcesCard()}
+      ${status.last_import ? setHint("set.last_import", { when: stamp(status.last_import.at), n: status.last_import.count }) : ""}
+      ${uploadWidget()}</section>`,
+  },
+  data: {
+    group: "data", color: "#c2453c", icon: '<ellipse cx="12" cy="5.5" rx="8" ry="2.5"/><path d="M4 5.5v13c0 1.4 3.6 2.5 8 2.5s8-1.1 8-2.5v-13M4 12c0 1.4 3.6 2.5 8 2.5s8-1.1 8-2.5"/>',
+    title: () => t("set.data"), sub: () => t("set.data_sub", { n: status.activities }),
+    html: () => {
+      const source = { archive: status.garmin?.connected ? "set.archive_garmin_mode" : "set.archive_mode", garmin: "set.garmin_mode", demo: "set.demo_active" }[status.mode];
+      return `<section class="card">${source ? `<p style="margin-top:0">${esc(t(source))}</p>` : ""}
+        <button class="danger" id="reset">${esc(t(status.mode === "demo" ? "set.reset_demo" : "set.reset"))}</button></section>`;
+    },
+  },
+  about: {
+    group: "about", color: "#6b7280", icon: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.1"/>',
+    title: () => t("set.about"), sub: () => t("set.version", { version: status.version }),
+    html: () => `<section class="card"><p class="muted" style="margin:0"><button class="version-link" data-changelog>${esc(t("set.version", { version: status.version }))}</button> · MIT${status.mode === "strava" ? ` · <span>${esc(t("powered"))}</span>` : ""}</p></section>`,
+  },
+};
+const homeText = () => { const h = status.settings.home; return h ? t("set.home_set", { lat: nf(h.lat, 4), lon: nf(h.lon, 4) }) : ""; };
+const lastSync = () => (status.sync.last_success ? stamp(status.sync.last_success) : t("set.never"));
+
+function settingsList(open, picked) {
+  const groups = {}; // one card for each
+  for (const [key, s] of Object.entries(SETTINGS)) {
+    if (s.shown && !s.shown()) continue;
+    (groups[s.group] ||= []).push(`<a class="set-row${key === open ? " on" : ""}" href="#settings/${key}" ${key === picked ? 'aria-current="page"' : ""}>
+      <span class="set-ico" style="background:${s.color}">${setIcon(s.icon)}</span>
+      <span class="set-text"><b>${esc(s.title())}</b><small>${esc(s.sub())}</small></span></a>`);
+  }
+  return Object.values(groups).map((rows) => `<div class="card set-group">${rows.join("")}</div>`).join("");
+}
+
+let settingsShown = null; // the section on the screen, to start a newly opened one from its top
+function renderSettings() {
+  const [view, key] = location.hash.slice(1).split("/");
+  if (view !== "settings") return; // the user moved on while a change was being saved
+  const picked = Object.hasOwn(SETTINGS, key || "") && (SETTINGS[key].shown?.() ?? true) ? key : null;
+  const open = picked || Object.keys(SETTINGS)[0];
+  $("#view").innerHTML = `<div class="settings${picked ? " picked" : ""}">
+      <div class="set-list"><h1>${esc(t("set.title"))}</h1><nav id="setList" aria-label="${esc(t("set.title"))}">${settingsList(open, picked)}</nav></div>
+      <div class="set-pane"><a href="#settings" class="back">‹ ${esc(t("set.title"))}</a>
+        <h1>${esc(SETTINGS[open].title())}</h1><div class="grid">${SETTINGS[open].html()}</div></div>
     </div>`;
-  $("#lang").value = lang;
-  $("#units").value = units;
-  $("#defGroup").value = s.settings.default_group || "auto";
-  $("#defGroup").onchange = async (e) => {
-    await api("PUT", "/api/settings", { default_group: e.target.value });
-    status.settings.default_group = e.target.value;
+  if (picked !== settingsShown && window.matchMedia("(max-width: 899px)").matches) window.scrollTo(0, 0);
+  settingsShown = picked;
+  bindSettings(open);
+}
+
+function bindSettings(section) {
+  const on = (id, event, fn) => $(id)?.addEventListener(event, fn);
+  if (section === "language") { $("#lang").value = lang; $("#units").value = units; }
+  if (section === "dashboard") $("#defGroup").value = status.settings.default_group || "auto";
+  on("#lang", "change", async (e) => {
+    const language = e.target.value;
+    await api("PUT", "/api/settings", { language });
+    await loadLanguage(language);
+    renderSettings();
+  });
+  on("#units", "change", async (e) => {
+    const picked = e.target.value;
+    await api("PUT", "/api/settings", { units: picked });
+    units = picked;
+    renderSettings();
+  });
+  on("#defGroup", "change", async (e) => {
+    const group = e.target.value;
+    await api("PUT", "/api/settings", { default_group: group });
+    status.settings.default_group = group;
     dashGroup = null;
     acts.group = null;
-  };
-  $("#lang").onchange = async (e) => { await api("PUT", "/api/settings", { language: e.target.value }); await loadLanguage(e.target.value); renderSettings(); };
-  $("#units").onchange = async (e) => { await api("PUT", "/api/settings", { units: e.target.value }); units = e.target.value; };
+  });
   document.querySelectorAll("[data-theme-pick]").forEach((b) => { b.onclick = async () => {
     const theme = b.dataset.themePick;
     applyTheme(theme); // at once, the save follows
@@ -3733,17 +3813,17 @@ function renderSettings() {
     status.settings.theme = theme;
     renderSettings();
   }; });
-  bindOrderCard();
-  $("#reset").onclick = () => resetAll(s.mode !== "demo");
-  $("#forgetHome")?.addEventListener("click", async () => {
+  bindOrderLists();
+  on("#reset", "click", () => resetAll(status.mode !== "demo"));
+  on("#forgetHome", "click", async () => {
     await api("PUT", "/api/settings", { home: null });
     if (samePlace(acts.filter.place, status.settings.home)) acts.filter.place = null;
     status.settings.home = null;
     renderSettings();
   });
-  bindUpload(async () => { status = await api("GET", "/api/status"); dashGroup = null; acts = { ...acts, groups: {} }; route(); });
-  if (status.garmin && !["demo", "strava"].includes(s.mode)) bindGarminCard();
-  if ($("#syncNow")) $("#syncNow").onclick = async () => { await api("POST", "/api/sync"); status = await api("GET", "/api/status"); status.sync.running = true; renderBanner(); };
+  if (section === "import") bindUpload(async () => { status = await api("GET", "/api/status"); dashGroup = null; acts = { ...acts, groups: {} }; route(); });
+  if (section === "garmin") bindGarminCard();
+  on("#syncNow", "click", async () => { await api("POST", "/api/sync"); status = await api("GET", "/api/status"); status.sync.running = true; renderBanner(); });
 }
 
 async function resetAll(confirmFirst = false) {

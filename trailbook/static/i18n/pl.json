@@ -663,7 +663,7 @@
   "filter.save_home": "Zapamiętaj jako dom",
   "filter.replace_home": "Ustaw jako nowy dom",
   "filter.apply": "Filtruj",
-  "set.home": "Dom (filtr miejsca startu w Aktywnościach)",
+  "set.home": "Dom",
   "set.home_set": "Ustawiony: {lat}, {lon}",
   "set.home_none": "Nieustawiony – zaznacz go pinezką w Aktywnościach.",
   "set.home_forget": "Zapomnij",
@@ -789,5 +789,14 @@
   "set.order_down": "Przesuń w dół: {name}",
   "set.order_reset": "Przywróć domyślną kolejność",
   "dash.block.summary": "Tydzień, miesiąc, rok, łącznie",
-  "dash.block.weekly": "Wykres tygodni i ostatnie aktywności"
+  "dash.block.weekly": "Wykres tygodni i ostatnie aktywności",
+  "set.language_units": "Język i jednostki",
+  "set.home_hint": "Miejsce startu, po którym można filtrować Aktywności; od niego szukane są też trasy do planu.",
+  "set.home_unset": "Nieustawiony",
+  "set.dashboard_sub": "Domyślna grupa, kolejność bloków",
+  "set.garmin_off": "Niepołączono",
+  "set.import_sub": "Ostatni import: {when}",
+  "set.import_none": "Plik ZIP albo activities.csv",
+  "set.data": "Dane",
+  "set.data_sub": "Aktywności: {n}"
 }

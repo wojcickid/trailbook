@@ -6,6 +6,11 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- Settings work like on a phone: a list of sections with icons and their current values, each opening its
+  own screen (`#settings/garmin`, …), so the back button returns to the list. Wide screens show the list
+  and the open section side by side.
+
 ## [0.31.0] - 2026-12-28
 
 ### Added
