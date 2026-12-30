@@ -6,6 +6,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-30
+
 ### Changed
 - Settings work like on a phone: a list of sections with icons and their current values, each opening its
   own screen (`#settings/garmin`, …), so the back button returns to the list. Wide screens show the list
