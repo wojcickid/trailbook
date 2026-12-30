@@ -3073,6 +3073,57 @@ function weekCard(wk, today) {
   </details>`;
 }
 
+// Wide screens: a table with a week in each row and its days in columns. The details of the picked workout
+// open in a row of their own under its week. Phones and narrow windows keep the list (weekCard).
+const planWide = window.matchMedia("(min-width: 1100px)");
+planWide.addEventListener("change", () => { if (location.hash === "#plan") route(); });
+
+function planCell(w) {
+  const done = w.state === "done" && w.activities?.length ? doneDistance(w) : 0;
+  const name = w.title || t(`plan.kind.${w.kind}`);
+  const result = w.state === "done" ? (done ? distance(done, 1) : t("plan.state.done"))
+    : ["skipped", "missed"].includes(w.state) ? t(`plan.state.${w.state}`) : "";
+  return `<button type="button" class="pg-item state-${w.state} kind-${w.kind}" data-w="${w.id}" aria-expanded="${w.id === planOpen}" title="${esc(name)}">
+    <span class="pg-name">${KIND_ICON[w.kind]} ${esc(name)}${garminMark(w)}</span>
+    ${w.time || planWhat(w) ? `<span class="pg-meta num">${esc([w.time, planWhat(w)].filter(Boolean).join(" · "))}</span>` : ""}
+    ${result ? `<span class="pg-res num">${STATE_MARK[w.state]} ${esc(result)}</span>` : ""}</button>`;
+}
+
+const planExtraCell = (a) => `<button type="button" class="pg-item extra" data-id="${a.id}" title="${esc(a.name)}">
+    <span class="pg-name">${icon(a.sport_type)} ${esc(a.name)}</span>
+    <span class="pg-meta num">${esc([a.distance ? distance(a.distance, 1) : "", t("plan.extra")].filter(Boolean).join(" · "))}</span></button>`;
+
+function weekDays(start) {
+  return Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(`${start}T12:00`);
+    d.setDate(d.getDate() + i);
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  });
+}
+
+function weekRow(wk, today) {
+  const pct = wk.planned_distance ? Math.min(100, (wk.done_distance / wk.planned_distance) * 100) : 0;
+  const short = { day: "numeric", month: "short" };
+  const open = wk.workouts.find((w) => w.id === planOpen);
+  return `<tr class="pg-week${wk.current ? " current" : ""}">
+      <th scope="row">${esc(planDay(wk.start, short))} – ${esc(planDay(wk.end, short))}
+        ${wk.current ? `<b>${esc(t("plan.this_week"))}</b>` : ""}
+        ${wk.planned_distance ? `<span class="num">${distance(wk.done_distance)} / ${distance(wk.planned_distance)}</span><div class="goal-bar small"><div style="width:${pct}%"></div></div>`
+          : wk.done_distance ? `<span class="num">${distance(wk.done_distance)}</span>` : ""}</th>
+      ${weekDays(wk.start).map((day) => `<td class="${day === today ? "today" : day < today ? "past" : ""}"><span class="pg-day num">${esc(planDay(day, short))}${day === today ? ` · ${esc(t("plan.state.today"))}` : ""}</span>
+        ${wk.workouts.filter((w) => w.date === day).map(planCell).join("")}${wk.extra.filter((a) => a.start_date_local.slice(0, 10) === day).map(planExtraCell).join("")}</td>`).join("")}
+    </tr>
+    ${open ? `<tr class="pg-detail"><td colspan="8"><h3>${KIND_ICON[open.kind]} ${esc(open.title || t(`plan.kind.${open.kind}`))}</h3>
+      <p class="muted">${esc([planDay(open.date, { weekday: "long", day: "numeric", month: "long" }), open.time, planWhat(open)].filter(Boolean).join(" · "))}</p>
+      <ul class="list">${workoutDetail(open)}</ul></td></tr>` : ""}`;
+}
+
+function planTable(p) {
+  return `<div class="card plan-table" data-shown="${p.block}"><table>
+    <thead><tr><th scope="col">${esc(t("plan.week"))}</th>${weekDays(p.weeks[0].start).map((day) => `<th scope="col">${esc(planDay(day, { weekday: "long" }))}</th>`).join("")}</tr></thead>
+    <tbody>${p.weeks.map((wk) => weekRow(wk, p.today)).join("")}</tbody></table></div>`;
+}
+
 // a block's days, e.g. "18 Oct – 27 Dec 2026"
 const blockDays = (b) => `${planDay(b.start, { day: "numeric", month: "short" })} – ${planDay(b.end, { day: "numeric", month: "short", year: "numeric" })}`;
 
@@ -3105,9 +3156,10 @@ async function renderPlan() {
   const tot = p.totals;
   const block = p.blocks.find((b) => b.id === p.block);
   detailPool = p.weeks.flatMap((wk) => [...wk.workouts.flatMap((w) => w.activities), ...wk.extra]);
+  const sameTable = $(".plan-table", view)?.dataset.shown === String(p.block); // drawn again after a click
   view.innerHTML = `<div class="acts-head"><h1>${esc(t("plan.title"))}</h1>
       <div class="plan-actions"><button class="primary" id="pAdd">+ ${esc(t("plan.add"))}</button><button id="pImport">${esc(t("plan.import"))}</button>${onGarmin() && p.range ? `<button id="pGarmin">⌚ ${esc(t("plan.garmin.send_plan"))}</button>` : ""}</div></div>
-    <div class="grid" style="max-width:860px">
+    <div class="grid plan-view">
       ${garminLine()}
       <div id="gPlanLine">${garminPlanLine()}</div>
       ${p.blocks.length ? `<div class="plan-block-pick"><label for="pBlock">${esc(t("plan.block"))}</label><select id="pBlock">
@@ -3122,7 +3174,7 @@ async function renderPlan() {
         ${tot.planned_to_date ? `<div class="goal-bar small"><div style="width:${Math.min(100, (tot.done_distance / tot.planned_to_date) * 100)}%"></div></div>` : ""}
         <div class="plan-sum-row"><span>${esc(t("plan.workouts_done"))}</span><b class="num">${tot.past_done} / ${tot.past_count}</b></div>
       </section>` : `<div class="card muted">${esc(t("plan.empty"))}</div>`}
-      ${all.length ? p.weeks.map((wk) => weekCard(wk, p.today)).join("") : block ? `<div class="card muted">${esc(t("plan.block_empty"))}</div>` : ""}
+      ${all.length ? (planWide.matches ? planTable(p) : p.weeks.map((wk) => weekCard(wk, p.today)).join("")) : block ? `<div class="card muted">${esc(t("plan.block_empty"))}</div>` : ""}
       ${blockList(p)}
       ${p.range ? `<div><button class="danger" id="pClear">${esc(t("plan.delete_all"))}</button></div>` : ""}
     </div>`;
@@ -3156,11 +3208,13 @@ async function renderPlan() {
     renderPlan();
   };
   const byId = Object.fromEntries(all.map((w) => [w.id, w]));
-  view.querySelectorAll(".pw[data-w]").forEach((li) => (li.onclick = () => {
+  view.querySelectorAll("[data-w]").forEach((li) => (li.onclick = () => {
     planOpen = planOpen === +li.dataset.w ? null : +li.dataset.w;
-    renderPlan();
+    const picked = li.dataset.w;
+    renderPlan().then(() => $(`.pg-item[data-w="${picked}"]`)?.focus({ preventScroll: true }))
+      .then(() => $(".pg-detail", view)?.scrollIntoView({ block: "nearest" }));
   }));
-  view.querySelectorAll(".pw.extra[data-id], .pw-detail .list li").forEach((li) => (li.onclick = () => { location.hash = "#activities"; pendingDetail = +li.dataset.id; }));
+  view.querySelectorAll(".extra[data-id], .pw-detail .list li").forEach((li) => (li.onclick = () => { location.hash = "#activities"; pendingDetail = +li.dataset.id; }));
   const open = byId[planOpen];
   if (open) {
     view.querySelectorAll("[data-status]").forEach((b) => (b.onclick = async () => {
@@ -3189,6 +3243,9 @@ async function renderPlan() {
     // the current week at the top of the screen, past weeks above it a scroll away
     const current = $(".plan-week.current", view);
     if (current && p.weeks[0] && !p.weeks[0].current) current.scrollIntoView({ block: "start" });
+    // the table is short: moved only when it opens with the current week below the screen
+    const row = sameTable ? null : $(".pg-week.current", view);
+    if (row && row.getBoundingClientRect().bottom > window.innerHeight) row.scrollIntoView({ block: "center" });
   }
 }
 

@@ -549,6 +549,7 @@
   "plan.notes": "Opis",
   "plan.error.date": "Wybierz dzień.",
   "plan.error.generic": "Nie udało się zapisać treningu.",
+  "plan.week": "Tydzień",
   "plan.block": "Blok",
   "plan.block_all": "Cały plan",
   "plan.blocks": "Bloki planu",

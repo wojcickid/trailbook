@@ -6,6 +6,11 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- The training plan on wide screens is a table: a week in each row, its days from Monday to Sunday in
+  columns, with the week's kilometres in front. A click on a workout opens its details under the week.
+  Phones and narrow windows keep the list.
+
 ## [0.32.1] - 2026-12-30
 
 ### Fixed

@@ -549,6 +549,7 @@
   "plan.notes": "Notes",
   "plan.error.date": "Pick a day.",
   "plan.error.generic": "Could not save the workout.",
+  "plan.week": "Week",
   "plan.block": "Block",
   "plan.block_all": "Whole plan",
   "plan.blocks": "Plan blocks",
