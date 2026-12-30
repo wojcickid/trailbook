@@ -6,6 +6,10 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- Maps showed "403 Access blocked" instead of some tiles: OpenStreetMap requires a `Referer`, which the
+  app did not send. Tile requests now carry the address of the instance (without the path).
+
 ## [0.32.0] - 2026-12-30
 
 ### Changed

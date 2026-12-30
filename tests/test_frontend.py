@@ -26,3 +26,10 @@ def test_the_helpers_module_is_served(client):
     response = client.get("/static/format.js")
     assert response.status_code == 200 and "export function parseDuration" in response.text
     assert "javascript" in response.headers["content-type"]
+
+
+def test_map_tiles_are_requested_with_a_referer():
+    # the page sends "Referrer-Policy: same-origin"; OpenStreetMap answers "403 Access blocked" without one
+    source = (STATIC / "app.js").read_text(encoding="utf-8")
+    layers = re.findall(r"L\.tileLayer\(.*?\}\)", source, re.S)
+    assert layers and all('referrerPolicy: "strict-origin"' in layer for layer in layers)

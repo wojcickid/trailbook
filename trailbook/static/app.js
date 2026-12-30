@@ -1010,6 +1010,9 @@ function setTiles(L, map, name) {
   if (style.vector) { showBorders(L, map, style.vector); return; }
   map._trailbookTiles = L.tileLayer(style.tiles || status.map.tiles, {
     attribution: style.attribution || status.map.attribution, maxZoom: style.maxZoom || 19,
+    // OpenStreetMap blocks requests without a Referer, which the page's own policy (same-origin) leaves
+    // out; the tile server gets the address of this instance only, never the path
+    referrerPolicy: "strict-origin",
   }).addTo(map);
 }
 async function showBorders(L, map, colors) {
