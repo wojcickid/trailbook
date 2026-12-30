@@ -514,7 +514,7 @@
   "plan.empty": "Nie masz jeszcze planu. Dodaj treningi pojedynczo albo wczytaj cały plan z pliku JSON.",
   "plan.add": "Dodaj trening",
   "plan.import": "Wczytaj",
-  "plan.delete_all": "Usuń plan",
+  "plan.delete_all": "Usuń cały plan",
   "plan.delete_all_confirm": "Usunąć cały plan treningowy?",
   "plan.planned_km": "Zaplanowane bieganie",
   "plan.to_date": "Przebiegnięte do dziś / plan",
@@ -802,5 +802,13 @@
   "set.import_sub": "Ostatni import: {when}",
   "set.import_none": "Plik ZIP albo activities.csv",
   "set.data": "Dane",
-  "set.data_sub": "Aktywności: {n}"
+  "set.data_sub": "Aktywności: {n}",
+  "plan.delete_all_what": "Znikną wszystkie zaplanowane treningi ({n}, {from} – {to}) i wszystkie bloki. Tego nie da się cofnąć. Wykonane aktywności zostają.",
+  "plan.delete_all_garmin": "Usuń je też z kalendarza Garmina",
+  "plan.delete_all_ok": "Tak, usuń plan",
+  "plan.delete_all_error": "Nie udało się usunąć planu.",
+  "set.plan_sub": "Usuwanie planu",
+  "set.plan_info": "Zaplanowane treningi: {n}, {from} – {to}.",
+  "set.plan_none": "Nie masz planu treningowego.",
+  "set.plan_hint": "Usuwa cały plan ze wszystkimi blokami. Pojedynczy trening albo blok usuniesz w Planie."
 }

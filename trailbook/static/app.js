@@ -3266,7 +3266,6 @@ async function renderPlan() {
       </section>` : `<div class="card muted">${esc(t("plan.empty"))}</div>`}
       ${all.length ? (planWide.matches ? planTable(p) : p.weeks.map((wk) => weekCard(wk, p.today)).join("")) : block ? `<div class="card muted">${esc(t("plan.block_empty"))}</div>` : ""}
       ${blockList(p)}
-      ${p.range ? `<div><button class="danger" id="pClear">${esc(t("plan.delete_all"))}</button></div>` : ""}
     </div>`;
   const pick = (value) => { planBlock = value; planOpen = null; renderPlan(); };
   if ($("#pBlock")) $("#pBlock").onchange = (e) => pick(e.target.value === "all" ? "all" : +e.target.value);
@@ -3289,14 +3288,6 @@ async function renderPlan() {
   bindGarminLine(view);
   $("#pImport").onclick = () => importPlanForm();
   if ($("#pGarmin")) $("#pGarmin").onclick = () => garminSendForm(p);
-  if ($("#pClear")) $("#pClear").onclick = async () => {
-    if (!confirm(t("plan.delete_all_confirm"))) return;
-    const whole = block ? (await api("GET", "/api/plan?block=all")).weeks.flatMap((wk) => wk.workouts) : all;
-    const fromGarmin = askGarminToo(whole);
-    await api("DELETE", `/api/plan${fromGarmin ? "?garmin=true" : ""}`);
-    if (fromGarmin) watchGarminPlan();
-    renderPlan();
-  };
   const byId = Object.fromEntries(all.map((w) => [w.id, w]));
   view.querySelectorAll("[data-w]").forEach((li) => (li.onclick = () => {
     planOpen = planOpen === +li.dataset.w ? null : +li.dataset.w;
@@ -3888,6 +3879,12 @@ const SETTINGS = {
       ${status.last_import ? setHint("set.last_import", { when: stamp(status.last_import.at), n: status.last_import.count }) : ""}
       ${uploadWidget()}</section>`,
   },
+  plan: {
+    group: "data", color: "#7a6a2f", icon: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/><path d="m9.5 13.5 5 5M14.5 13.5l-5 5"/>',
+    title: () => t("plan.title"), sub: () => t("set.plan_sub"),
+    html: () => `<section class="card"><p id="planInfo" style="margin-top:0">…</p>${setHint("set.plan_hint")}
+      <button class="danger" id="planDelete" disabled>${esc(t("plan.delete_all"))}</button></section>`,
+  },
   data: {
     group: "data", color: "#c2453c", icon: '<ellipse cx="12" cy="5.5" rx="8" ry="2.5"/><path d="M4 5.5v13c0 1.4 3.6 2.5 8 2.5s8-1.1 8-2.5v-13M4 12c0 1.4 3.6 2.5 8 2.5s8-1.1 8-2.5"/>',
     title: () => t("set.data"), sub: () => t("set.data_sub", { n: status.activities }),
@@ -3933,6 +3930,51 @@ function renderSettings() {
   bindSettings(open);
 }
 
+async function bindPlanSettings() {
+  const info = $("#planInfo"), button = $("#planDelete");
+  let p;
+  try { p = await viewApi("/api/plan?block=all"); } catch (err) {
+    if (!err.stale) info.textContent = t("error.load");
+    return;
+  }
+  const workouts = p.weeks.flatMap((wk) => wk.workouts);
+  if (!p.range) { info.textContent = t("set.plan_none"); return; }
+  const what = { n: workouts.length, from: planDay(p.range.first, { day: "numeric", month: "short", year: "numeric" }), to: planDay(p.range.last, { day: "numeric", month: "short", year: "numeric" }) };
+  info.textContent = t("set.plan_info", what);
+  button.disabled = false;
+  button.onclick = () => planDeleteForm(what, onGarmin() && workouts.some((w) => w.garmin));
+}
+
+// the whole plan goes only after a second, deliberate click: the dialog opens with "Cancel" focused
+function planDeleteForm(what, sent) {
+  const dlg = document.createElement("dialog");
+  dlg.className = "manual-dialog";
+  dlg.innerHTML = `<h2>${esc(t("plan.delete_all_confirm"))}</h2>
+    <p>${esc(t("plan.delete_all_what", what))}</p>
+    ${sent ? `<label class="goal-dash"><input type="checkbox" id="pdGarmin"> ${esc(t("plan.delete_all_garmin"))}</label>` : ""}
+    <div class="msg bad" id="pdMsg" role="alert"></div>
+    <div class="dialog-buttons"><button type="button" id="pdCancel" autofocus>${esc(t("manual.cancel"))}</button><button type="button" class="danger" id="pdOk">${esc(t("plan.delete_all_ok"))}</button></div>`;
+  document.body.append(dlg);
+  dlg.addEventListener("close", () => dlg.remove());
+  $("#pdCancel", dlg).onclick = () => dlg.close();
+  $("#pdOk", dlg).onclick = async () => {
+    const fromGarmin = !!$("#pdGarmin", dlg)?.checked;
+    $("#pdOk", dlg).disabled = true;
+    try {
+      await api("DELETE", `/api/plan${fromGarmin ? "?garmin=true" : ""}`);
+    } catch {
+      $("#pdOk", dlg).disabled = false;
+      $("#pdMsg", dlg).textContent = t("plan.delete_all_error");
+      return;
+    }
+    if (fromGarmin) watchGarminPlan();
+    planBlock = planOpen = null;
+    dlg.close();
+    renderSettings();
+  };
+  dlg.showModal();
+}
+
 function bindSettings(section) {
   const on = (id, event, fn) => $(id)?.addEventListener(event, fn);
   if (section === "language") { $("#lang").value = lang; $("#units").value = units; }
@@ -3973,6 +4015,7 @@ function bindSettings(section) {
   });
   if (section === "import") bindUpload(async () => { status = await api("GET", "/api/status"); dashGroup = null; acts = { ...acts, groups: {} }; route(); });
   if (section === "garmin") bindGarminCard();
+  if (section === "plan") bindPlanSettings();
   on("#syncNow", "click", async () => { await api("POST", "/api/sync"); status = await api("GET", "/api/status"); status.sync.running = true; renderBanner(); });
 }
 

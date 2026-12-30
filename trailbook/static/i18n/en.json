@@ -514,7 +514,7 @@
   "plan.empty": "No plan yet. Add workouts one by one or import a whole plan as JSON.",
   "plan.add": "Add workout",
   "plan.import": "Import",
-  "plan.delete_all": "Delete the plan",
+  "plan.delete_all": "Delete the whole plan",
   "plan.delete_all_confirm": "Delete the whole training plan?",
   "plan.planned_km": "Planned running",
   "plan.to_date": "Run up to today / planned",
@@ -802,5 +802,13 @@
   "set.import_sub": "Last import: {when}",
   "set.import_none": "ZIP file or activities.csv",
   "set.data": "Data",
-  "set.data_sub": "Activities: {n}"
+  "set.data_sub": "Activities: {n}",
+  "plan.delete_all_what": "All planned workouts ({n}, {from} – {to}) and all blocks will be gone. This cannot be undone. Recorded activities stay.",
+  "plan.delete_all_garmin": "Remove them from the Garmin calendar too",
+  "plan.delete_all_ok": "Yes, delete the plan",
+  "plan.delete_all_error": "The plan could not be deleted.",
+  "set.plan_sub": "Deleting the plan",
+  "set.plan_info": "Planned workouts: {n}, {from} – {to}.",
+  "set.plan_none": "There is no training plan.",
+  "set.plan_hint": "Deletes the whole plan with all its blocks. A single workout or block is deleted in the Plan."
 }

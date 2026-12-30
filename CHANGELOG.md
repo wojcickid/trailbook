@@ -6,6 +6,10 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- Deleting the whole training plan moved from the Plan to its own section in Settings, and asks in a
+  dialog that says how many workouts will be gone and opens with "Cancel" selected.
+
 ## [0.34.0] - 2026-12-31
 
 ### Added
