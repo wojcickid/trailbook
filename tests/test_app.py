@@ -302,7 +302,9 @@ def test_calendar_and_year_endpoints(client):
     year = date.today().year
     y = client.get(f"/api/year/{year}").json()
     early_january = date.today().timetuple().tm_yday <= 7  # the demo may have no run this year yet
-    assert y["year"] == year and y["running"] and (y["total"]["count"] > 0 or early_january)
+    # on its last day the year is compared as a whole, no longer as a running one
+    assert y["running"] == (date.today() < date(year, 12, 31))
+    assert y["year"] == year and (y["total"]["count"] > 0 or early_january)
     assert client.get(f"/api/year/{year + 1}").status_code == 404
     assert client.get("/api/year/all").json()["year"] is None
     assert client.get("/api/year/nonsense").status_code == 404
