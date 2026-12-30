@@ -1,3 +1,3 @@
 """Trailbook: self-hosted running statistics from your own Strava account."""
 
-__version__ = "0.32.0"
+__version__ = "0.32.1"
