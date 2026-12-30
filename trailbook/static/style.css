@@ -583,9 +583,10 @@ textarea { resize: vertical; }
 .plan-tile-row.state-done .num { color: var(--accent-ink); }
 @media (max-width: 899px) { .list li.pw-detail { padding-left: 2px; } }
 
-/* training plan on wide screens: a week in each row, its days in columns */
+/* training plan and activities on wide screens: a week in each row, its days in columns */
 .plan-view > * { max-width: 860px; }
-.plan-view > .plan-table { max-width: none; padding: 0; overflow: clip; }
+.plan-table { padding: 0; overflow: clip; }
+.plan-view > .plan-table { max-width: none; }
 .plan-table table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .plan-table thead th { position: sticky; top: 0; z-index: 1; background: var(--card); padding: 10px 8px; text-align: left; font-size: 13px;
   font-weight: 600; color: var(--muted); box-shadow: inset 0 -1px var(--line); overflow: hidden; text-overflow: ellipsis; }
@@ -613,6 +614,16 @@ td.today .pg-day { color: var(--accent-ink); font-weight: 700; }
 .pg-item:is(.state-skipped, .kind-rest) .pg-name { color: var(--muted); }
 .pg-item.extra { border-style: dashed; background: none; }
 .pg-item.extra .pg-name { font-weight: 400; font-style: italic; }
+.pg-week { scroll-margin-top: 42px; } /* below the weekday names, which stay at the top */
+.pg-week > th .pg-total { color: var(--text); font-weight: 700; font-size: 15px; }
+#actWeeks .pg-res { color: var(--text); font-weight: 600; }
+.pg-gap td { padding: 6px 14px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+.acts-layout { margin: 0 0 12px auto; }
+.pg-detail .detail { max-width: 860px; padding: 0; border: 0; border-radius: 0; background: none; }
+.pg-detail .detail .close { display: inline-block; }
+.pg-detail .detail .stats { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+.pg-detail .detail .stats div { grid-column: auto !important; }
+.pg-detail .detail-map { height: 320px; }
 .pg-detail > td { padding: 14px 18px; border-top: 1px solid var(--line); }
 .pg-detail h3 { margin-bottom: 2px; }
 .pg-detail p.muted { margin: 0 0 8px; font-size: 14px; }

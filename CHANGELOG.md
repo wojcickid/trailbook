@@ -6,6 +6,10 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Activities on wide screens show weeks like the training plan: a week in each row with its totals, the
+  days in columns, the details under the week. A switch brings back the sortable list and is remembered.
+
 ## [0.33.0] - 2026-12-30
 
 ### Added
