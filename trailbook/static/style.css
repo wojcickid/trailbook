@@ -653,6 +653,7 @@ td.today .pg-day { color: var(--accent-ink); font-weight: 700; }
 .set-list nav { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .set-group { padding: 4px; border-radius: 22px; }
 .set-row { display: flex; align-items: center; gap: 14px; padding: 11px 12px; border-radius: 18px; color: var(--text); text-decoration: none; }
+button.set-row { width: 100%; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
 .set-row:active { background: var(--accent-soft); }
 .set-ico { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; color: #fff; }
 .set-ico svg { width: 20px; height: 20px; }

@@ -3807,6 +3807,7 @@ function bindOrderLists() {
 
 // Phones show the list or one section; wide screens show both, with the first section open by default.
 // `sub` is the line under the name in the list (the current value), `html` the content of the screen.
+// A section with nothing to set has `attrs` instead of `html`: its row is a button that acts at once, without a screen between.
 const setIcon = (paths) => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
 const setHint = (key, vars) => `<p class="set-hint">${esc(t(key, vars))}</p>`;
 const stamp = (seconds) => new Date(seconds * 1000).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" });
@@ -3896,8 +3897,9 @@ const SETTINGS = {
   },
   about: {
     group: "about", color: "#6b7280", icon: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.1"/>',
-    title: () => t("set.about"), sub: () => t("set.version", { version: status.version }),
-    html: () => `<section class="card"><p class="muted" style="margin:0"><button class="version-link" data-changelog>${esc(t("set.version", { version: status.version }))}</button> · MIT${status.mode === "strava" ? ` · <span>${esc(t("powered"))}</span>` : ""}</p></section>`,
+    title: () => t("set.about"),
+    sub: () => [t("set.version", { version: status.version }), "MIT", ...(status.mode === "strava" ? [t("powered")] : [])].join(" · "),
+    attrs: "data-changelog",
   },
 };
 const homeText = () => { const h = status.settings.home; return h ? t("set.home_set", { lat: nf(h.lat, 4), lon: nf(h.lon, 4) }) : ""; };
@@ -3907,9 +3909,11 @@ function settingsList(open, picked) {
   const groups = {}; // one card for each
   for (const [key, s] of Object.entries(SETTINGS)) {
     if (s.shown && !s.shown()) continue;
-    (groups[s.group] ||= []).push(`<a class="set-row${key === open ? " on" : ""}" href="#settings/${key}" ${key === picked ? 'aria-current="page"' : ""}>
-      <span class="set-ico" style="background:${s.color}">${setIcon(s.icon)}</span>
-      <span class="set-text"><b>${esc(s.title())}</b><small>${esc(s.sub())}</small></span></a>`);
+    const inner = `<span class="set-ico" style="background:${s.color}">${setIcon(s.icon)}</span>
+      <span class="set-text"><b>${esc(s.title())}</b><small>${esc(s.sub())}</small></span>`;
+    (groups[s.group] ||= []).push(s.html
+      ? `<a class="set-row${key === open ? " on" : ""}" href="#settings/${key}" ${key === picked ? 'aria-current="page"' : ""}>${inner}</a>`
+      : `<button type="button" class="set-row" ${s.attrs}>${inner}</button>`);
   }
   return Object.values(groups).map((rows) => `<div class="card set-group">${rows.join("")}</div>`).join("");
 }
@@ -3918,7 +3922,7 @@ let settingsShown = null; // the section on the screen, to start a newly opened 
 function renderSettings() {
   const [view, key] = location.hash.slice(1).split("/");
   if (view !== "settings") return; // the user moved on while a change was being saved
-  const picked = Object.hasOwn(SETTINGS, key || "") && (SETTINGS[key].shown?.() ?? true) ? key : null;
+  const picked = Object.hasOwn(SETTINGS, key || "") && SETTINGS[key].html && (SETTINGS[key].shown?.() ?? true) ? key : null;
   const open = picked || Object.keys(SETTINGS)[0];
   $("#view").innerHTML = `<div class="settings${picked ? " picked" : ""}">
       <div class="set-list"><h1>${esc(t("set.title"))}</h1><nav id="setList" aria-label="${esc(t("set.title"))}">${settingsList(open, picked)}</nav></div>
