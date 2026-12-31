@@ -285,6 +285,10 @@ h1 + .chips { margin-bottom: 14px; }
 .acts-filter label.dist { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 14px; color: var(--text); }
 .acts-filter label.dist input { width: 5em; padding: 6px 10px; }
 .acts-filter select.tol { width: auto; padding: 6px 8px; font-size: 14px; }
+.acts-filter .jump { display: flex; align-items: center; gap: 6px; }
+.acts-filter .jump:empty { display: none; }
+.acts-filter .jump label { margin: 0; font-size: 14px; color: var(--text); }
+.acts-filter .jump select { width: auto; padding: 6px 8px; font-size: 14px; }
 .acts-filter #fCount, .acts-filter #fClear { font-size: 14px; }
 .place-dialog { width: min(640px, calc(100vw - 32px)); }
 .place-dialog .hint { font-size: 14px; margin: 0 0 10px; }
@@ -308,6 +312,9 @@ svg.bars rect.hit:hover { fill: color-mix(in srgb, var(--accent) 10%, transparen
 .list { list-style: none; margin: 0; padding: 0; }
 .list li { display: flex; gap: 12px; align-items: center; padding: 12px 2px; border-top: 1px solid var(--line); cursor: pointer; }
 .list li:first-child { border-top: 0; }
+.list li.week-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; margin-top: 14px; padding: 8px 2px 6px; font-size: 13px; color: var(--muted); cursor: default; }
+.list li.week-head:first-child { margin-top: 0; }
+.list li.week-head b { color: var(--text); }
 .list .main { flex: 1; min-width: 0; }
 .list .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list .meta { font-size: 13px; color: var(--muted); }

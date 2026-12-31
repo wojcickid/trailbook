@@ -31,7 +31,8 @@ No accounts, no cloud, no tracking.
   sports, the most active month and weekday, time of day, the longest and highest activities, the best
   results on race distances (personal bests marked) and the calendar of the year – for all sports or one
   sport group (then the sports card splits it into sport types, e.g. walks and hikes).
-- **Activities**: a list on phones; a sortable table with a detail panel on wide screens.
+- **Activities**: a list by week with its sums on phones; weeks with days in columns or a sortable table on
+  wide screens; a jump to any year and month.
 - **Training plan**: workouts planned on days – easy, long, hard, race, strength, cross-training or rest,
   with a time, distance or duration and notes – shown week by week against what you did: runs on the day
   of a planned run count as done, missed ones show up, and strength at home can be ticked by hand. Each
@@ -62,6 +63,7 @@ No accounts, no cloud, no tracking.
     dashboard too. Goals for every week or month as well: a fixed number you can change from this or the
     next period on, or for one period only (past periods keep the target they had), or an automatic one
     that follows the average of the weeks or months before plus a few per cent, within your limits.
+    Running distance goals follow the training plan when there is one, otherwise an even plan.
 - **Year recap to share**: a story image and a reel (a series of images) for Instagram for any year –
   the numbers, a route map that does not show where you live, the months, highlights, goals and routes.
 - **Two layouts**: one column with bottom tabs on phones, a sidebar and a grid on desktops.

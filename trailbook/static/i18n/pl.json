@@ -821,5 +821,13 @@
   "set.plan_sub": "Usuwanie planu",
   "set.plan_info": "Zaplanowane treningi: {n}, {from} – {to}.",
   "set.plan_none": "Nie masz planu treningowego.",
-  "set.plan_hint": "Usuwa cały plan ze wszystkimi blokami. Pojedynczy trening albo blok usuniesz w Planie."
+  "set.plan_hint": "Usuwa cały plan ze wszystkimi blokami. Pojedynczy trening albo blok usuniesz w Planie.",
+  "act.jump": "Skocz do",
+  "act.jump_latest": "najnowszych",
+  "act.jump_month": "Miesiąc",
+  "goals.by_training": "według planu treningowego",
+  "goals.training_left_week": "W planie treningowym do końca tygodnia: {value}",
+  "goals.training_left_month": "W planie treningowym do końca miesiąca: {value}",
+  "goals.training_short": "do celu zabraknie {value}",
+  "goals.training_today_left": "bez dzisiejszego biegu"
 }

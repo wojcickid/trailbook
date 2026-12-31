@@ -274,3 +274,43 @@ def test_plan_block_endpoints(client):
     assert sum(len(wk["workouts"]) for wk in client.get("/api/plan?block=all").json()["weeks"]) == 5
     client.delete("/api/plan")
     assert client.get("/api/plan/blocks").json() == []
+
+
+def test_running_goals_follow_the_training_plan(tmp_path):
+    db = Database(tmp_path / "t.db")
+    goal = {"id": 1, "sport_group": "run", "year": 2026, "metric": "distance", "target": 40000.0}
+    week = lambda today, **f: stats.period_goal_progress(db, {**goal, "period": "week", **f}, today)  # noqa: E731
+    db.upsert_activities([run(1, "2026-10-20", 7.9)])
+    assert week(TODAY)["state"] == "behind" and week(TODAY)["training_plan"] is None  # even: 40 × 3/7
+    db.add_workouts(
+        [
+            workout("2026-10-20", km=8),
+            workout("2026-10-21", "strength", title="Strength", duration=1200),
+            workout("2026-10-22", km=6),  # today
+            workout("2026-10-24", "quality", km=5),
+            workout("2026-10-25", "long", km=17),
+        ]
+    )
+    g = week(TODAY)  # 36 km planned for a target of 40
+    assert g["state"] == "on_track" and g["plan_today"] == 14000
+    # today's run is due once there is one
+    assert g["training_plan"] == {"due": 8000, "left": 28000, "short": 4100}
+    assert week(date(2026, 10, 23), target=42000.0)["state"] == "close"  # Thursday missed: 14.5 % behind
+    assert week(date(2026, 10, 25))["state"] == "behind"
+    # a plan of more than the target is scaled down: 8 of 36 km are 4 of 18
+    assert week(TODAY, target=18000.0)["training_plan"]["due"] == 4000
+    # everything done as planned, still short on the last day: no "on track"
+    db.upsert_activities([run(2, "2026-10-22", 6), run(3, "2026-10-24", 5), run(4, "2026-10-25", 17)])
+    g = week(date(2026, 10, 25))
+    assert g["state"] == "close" and g["training_plan"] == {"due": 40000, "left": 0, "short": 4100}
+    # other sports and measures keep the even plan
+    assert week(TODAY, metric="time")["training_plan"] is None
+    assert week(TODAY, sport_group="all")["training_plan"] is None
+
+    # a month: only this week has a plan, the other days get an even share of the target
+    month = stats.period_goal_progress(db, {**goal, "period": "month", "target": 310000.0}, TODAY)
+    assert month["plan_today"] == 18 * 10000 + 14000
+    assert month["training_plan"]["short"] is None  # the plan does not say what the last week brings
+    # a planned run without a distance: the plan cannot tell
+    db.add_workouts([workout("2026-10-23")])
+    assert week(TODAY)["training_plan"] is None

@@ -462,3 +462,15 @@ def test_menu_and_dashboard_order(client):
     assert client.put("/api/settings", json={"dashboard_order": ["chess"]}).status_code == 400
     assert client.put("/api/settings", json={"nav_order": None}).status_code == 200
     assert client.get("/api/status").json()["settings"]["nav_order"] is None
+
+
+def test_activities_jump_to_an_older_month(client):
+    client.post("/api/setup/demo")
+    first = client.get("/api/activities?limit=1").json()
+    assert first["matching"] == first["total"] and first["months"] == sorted(first["months"], reverse=True)
+    month = first["months"][5]
+    page = client.get(f"/api/activities?limit=1&until={month}-28").json()
+    assert page["items"][0]["start_date_local"][:10] <= f"{month}-28"
+    assert page["total"] < page["matching"] == first["total"] and page["months"] == first["months"]
+    assert "months" not in client.get("/api/activities?limit=1&offset=1").json()
+    assert client.get("/api/activities?until=x").status_code == 422

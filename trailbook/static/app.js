@@ -589,7 +589,8 @@ async function renderDashboard() {
 let actsLayout = (() => { try { return localStorage.getItem("trailbook.actsLayout") === "list" ? "list" : "weeks"; } catch { return "weeks"; } })();
 
 // group null: the default group from the settings ("auto" shows all of them here)
-let acts = { gen: 0, items: [], total: 0, sort: "date", order: "desc", group: null, groups: {}, manual: false, filter: { dist: null, place: null } };
+let acts = { gen: 0, items: [], total: 0, sort: "date", order: "desc", group: null, groups: {}, manual: false, filter: { dist: null, place: null },
+  jump: null, months: [] }; // jump: the month (YYYY-MM) the list starts at; months: those with activities
 let pendingDetail = null;
 let detailPool = []; // activities the detail panel can show: the activity list or the period summary
 
@@ -604,6 +605,7 @@ async function renderActivities() {
   acts.manual = location.hash === "#activities/manual";
   const canWeeks = planWide.matches && !acts.manual;
   acts.weeks = canWeeks && actsLayout === "weeks";
+  acts.sums = !acts.weeks && !acts.manual && acts.sort === "date" && acts.order === "desc" && window.matchMedia("(max-width: 899px)").matches; // the phone list by weeks
   view.innerHTML = `<div class="acts-head"><h1>${esc(t(acts.manual ? "manual.list_title" : "act.title"))}</h1>
       ${canWeeks ? `<div class="seg acts-layout">${["weeks", "list"].map((k) => `<button type="button" class="${k === actsLayout ? "on" : ""}" aria-pressed="${k === actsLayout}" data-layout="${k}">${esc(t(`act.layout.${k}`))}</button>`).join("")}</div>` : ""}
       ${canAddManual() ? `<button class="primary add-manual" id="addManual" aria-label="${esc(t("manual.add"))}"><span aria-hidden="true">+</span><span class="lbl"> ${esc(t("manual.add"))}</span></button>` : ""}</div>
@@ -628,6 +630,7 @@ async function renderActivities() {
   view.querySelectorAll("th[data-sort]").forEach((th) => (th.onclick = () => {
     acts.order = acts.sort === th.dataset.sort && acts.order === "desc" ? "asc" : "desc";
     acts.sort = th.dataset.sort;
+    acts.jump = null; // starting at a month only makes sense by date
     renderActivities();
   }));
   view.querySelectorAll("[data-group]").forEach((b) => (b.onclick = async () => {
@@ -653,24 +656,26 @@ async function renderActivities() {
 async function loadMore() {
   const filter = acts.manual ? "group=all&source=manual" : `group=${acts.group}${filterQuery()}`;
   const gen = acts.gen;
-  const page = await viewApi(`/api/activities?offset=${acts.items.length}&${acts.weeks ? "limit=100&sort=date&order=desc" : `limit=50&sort=${acts.sort}&order=${acts.order}`}&${filter}`);
+  const page = await viewApi(`/api/activities?offset=${acts.items.length}&${acts.weeks ? "limit=100&sort=date&order=desc" : `limit=50&sort=${acts.sort}&order=${acts.order}`}&${filter}${acts.jump && !acts.manual ? `&until=${jumpDay()}` : ""}`);
   if (gen !== acts.gen) return; // the filter changed meanwhile: the newer list is being loaded
   acts.items.push(...page.items);
   acts.groups = page.groups;
   acts.total = page.total;
   $("#more").hidden = acts.items.length >= acts.total;
-  if ($("#fCount")) $("#fCount").textContent = t("filter.count", { n: acts.total });
+  if (page.months && !acts.manual) { acts.months = page.months; drawJump(); }
+  if ($("#fCount")) $("#fCount").textContent = t("filter.count", { n: page.matching });
   if (acts.weeks) {
     // a page with no finished week (very many activities): the next one too
     if (!drawWeeks() && page.items.length && acts.items.length < acts.total) await loadMore();
     return;
   }
-  $("#actList").insertAdjacentHTML("beforeend", page.items.map(activityRow).join(""));
+  if (acts.sums) drawListWeeks();
+  else $("#actList").insertAdjacentHTML("beforeend", page.items.map(activityRow).join(""));
   $("#actRows").insertAdjacentHTML("beforeend", page.items.map((a) => `<tr data-id="${a.id}">
     <td>${esc(date(a.start_date_local))}</td><td class="name">${icon(a.sport_type)} ${esc(a.name)}${manualMark(a)}</td>
     <td class="r">${distanceOf(a.distance, a.group)}</td><td class="r">${duration(a.moving_time)}</td>
     <td class="r">${pace(a.distance, a.moving_time, a.sport_type, a.group)}</td><td class="r">${climb(a)}</td></tr>`).join(""));
-  document.querySelectorAll("#actList li, #actRows tr").forEach((el) => (el.onclick = () => showDetail(+el.dataset.id)));
+  document.querySelectorAll("#actList li[data-id], #actRows tr").forEach((el) => (el.onclick = () => showDetail(+el.dataset.id)));
 }
 
 const isoDay = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -688,36 +693,87 @@ function activityCell(a) {
     <span class="pg-res num">${main}</span>${more ? `<span class="pg-meta num">${more}</span>` : ""}</button>`;
 }
 
+// The sums of a week. Kilometres of different sports do not add up: with all of them shown, those run.
+function weekSums(items) {
+  const sum = (list, k) => list.reduce((n, a) => n + (a[k] || 0), 0);
+  const all = acts.group === "all", km = sum(all ? items.filter((a) => a.group === "run") : items, "distance");
+  return { km: km ? `${all ? `${GROUP_ICON.run} ` : ""}${distanceOf(km, all ? "run" : acts.group)}` : "",
+    time: hours(sum(items, "moving_time")), count: t(`count.${acts.group}`, { n: items.length }) };
+}
+function weekRange(start) {
+  const end = weekDays(start)[6], short = { day: "numeric", month: "short" };
+  return `${planDay(start, short)} – ${planDay(end, end.slice(0, 4) === isoDay(new Date()).slice(0, 4) ? short : { ...short, year: "numeric" })}`;
+}
+
 function activityWeek(start, items) {
-  const days = weekDays(start), today = isoDay(new Date()), short = { day: "numeric", month: "short" };
-  const sum = (k) => items.reduce((n, a) => n + (a[k] || 0), 0);
-  const km = acts.group === "all" ? 0 : sum("distance"); // kilometres of different sports do not add up
-  const year = days[6].slice(0, 4) === today.slice(0, 4) ? {} : { year: "numeric" };
+  const days = weekDays(start), today = isoDay(new Date()), sums = weekSums(items);
   return `<tr class="pg-week${days.includes(today) ? " current" : ""}">
-    <th scope="row">${esc(planDay(start, short))} – ${esc(planDay(days[6], { ...short, ...year }))}
-      ${km ? `<span class="num pg-total">${distanceOf(km, acts.group)}</span>` : ""}
-      <span class="num">${esc(hours(sum("moving_time")))}</span><span class="num">${esc(t(`count.${acts.group}`, { n: items.length }))}</span></th>
-    ${days.map((day) => `<td class="${day === today ? "today" : ""}"><span class="pg-day num">${esc(planDay(day, short))}${day === today ? ` · ${esc(t("plan.state.today"))}` : ""}</span>
+    <th scope="row">${esc(weekRange(start))}
+      ${sums.km ? `<span class="num pg-total">${esc(sums.km)}</span>` : ""}
+      <span class="num">${esc(sums.time)}</span><span class="num">${esc(sums.count)}</span></th>
+    ${days.map((day) => `<td class="${day === today ? "today" : ""}"><span class="pg-day num">${esc(planDay(day, { day: "numeric", month: "short" }))}${day === today ? ` · ${esc(t("plan.state.today"))}` : ""}</span>
       ${items.filter((a) => a.start_date_local.slice(0, 10) === day).reverse().map(activityCell).join("")}</td>`).join("")}</tr>`;
 }
 
-// Adds the loaded weeks not on the screen yet, newest first, and says whether there were any. The oldest
-// one waits while there are more pages: the rest of its activities may be on the next.
-function drawWeeks() {
-  const body = $("#actWeeks"), weeks = new Map();
+// The loaded activities by week, newest first: [[monday, activities], …]. The oldest week waits while there
+// are more pages: the rest of its activities may be on the next.
+function loadedWeeks() {
+  const weeks = new Map();
   for (const a of acts.items) {
     const start = mondayOf(new Date(`${a.start_date_local.slice(0, 10)}T12:00`));
     if (!weeks.has(start)) weeks.set(start, []);
     weeks.get(start).push(a);
   }
-  const keys = [...weeks.keys()], drawn = body.querySelectorAll(".pg-week").length;
-  const upTo = acts.items.length < acts.total ? keys.length - 1 : keys.length;
-  for (let i = drawn; i < upTo; i++) {
-    const gap = i ? Math.round((new Date(`${keys[i - 1]}T12:00`) - new Date(`${keys[i]}T12:00`)) / 6048e5) - 1 : 0;
-    body.insertAdjacentHTML("beforeend", (gap > 0 && !filterActive() ? `<tr class="pg-gap"><td colspan="8">${esc(t("act.weeks_empty", { n: gap }))}</td></tr>` : "") + activityWeek(keys[i], weeks.get(keys[i])));
+  const all = [...weeks];
+  return acts.items.length < acts.total && all.length > 1 ? all.slice(0, -1) : acts.items.length < acts.total ? [] : all;
+}
+
+// both add the weeks not on the screen yet; drawWeeks says whether there were any
+function drawListWeeks() {
+  const list = $("#actList");
+  for (const [start, items] of loadedWeeks().slice(list.querySelectorAll(".week-head").length)) {
+    const sums = weekSums(items);
+    list.insertAdjacentHTML("beforeend", `<li class="week-head"><b>${esc(weekRange(start))}</b>
+      <span class="num">${esc([sums.km, sums.time, sums.count].filter(Boolean).join(" · "))}</span></li>${items.map(activityRow).join("")}`);
+  }
+}
+function drawWeeks() {
+  const body = $("#actWeeks"), weeks = loadedWeeks(), drawn = body.querySelectorAll(".pg-week").length;
+  for (let i = drawn; i < weeks.length; i++) {
+    const gap = i ? Math.round((new Date(`${weeks[i - 1][0]}T12:00`) - new Date(`${weeks[i][0]}T12:00`)) / 6048e5) - 1 : 0;
+    body.insertAdjacentHTML("beforeend", (gap > 0 && !filterActive() ? `<tr class="pg-gap"><td colspan="8">${esc(t("act.weeks_empty", { n: gap }))}</td></tr>` : "") + activityWeek(...weeks[i]));
   }
   body.querySelectorAll(".pg-item").forEach((b) => (b.onclick = () => (b.getAttribute("aria-expanded") === "true" ? closeWeekDetail() : showDetail(+b.dataset.id))));
-  return upTo > drawn;
+  return weeks.length > drawn;
+}
+
+// ---------- activities: jump to a month; the list starts there and goes on to the older ones ----------
+
+// the last day of the month, or of its last week where the list is by weeks, so their sums are whole
+function jumpDay() {
+  const [y, m] = acts.jump.split("-").map(Number), last = new Date(y, m, 0, 12);
+  return acts.weeks || acts.sums ? weekDays(mondayOf(last))[6] : isoDay(last);
+}
+function drawJump() {
+  const box = $("#fJump");
+  if (!box) return;
+  const months = [...new Set([...acts.months, ...(acts.jump ? [acts.jump] : [])])].sort().reverse();
+  const year = acts.jump?.slice(0, 4), focused = box.contains(document.activeElement) ? document.activeElement.id : null;
+  const option = (value, text, on) => `<option value="${value}" ${on ? "selected" : ""}>${esc(text)}</option>`;
+  box.innerHTML = months.length < 2 ? "" : `<label for="jYear">${esc(t("act.jump"))}</label>
+    <select id="jYear">${option("", t("act.jump_latest"), !year)}${[...new Set(months.map((m) => m.slice(0, 4)))].map((y) => option(y, y, y === year)).join("")}</select>
+    ${year ? `<select id="jMonth" aria-label="${esc(t("act.jump_month"))}">${months.filter((m) => m.startsWith(year)).map((m) =>
+      option(m, new Date(`${m}-15T12:00`).toLocaleDateString(lang, { month: "long" }), m === acts.jump)).join("")}</select>` : ""}`;
+  if (focused) $(`#${focused}`)?.focus();
+  const go = async (month, id) => {
+    acts.jump = month;
+    acts.sort = "date";
+    acts.order = "desc";
+    await renderActivities();
+    $(`#${id}`)?.focus({ preventScroll: true });
+  };
+  if ($("#jYear")) $("#jYear").onchange = (e) => go(months.find((m) => e.target.value && m.startsWith(e.target.value)) || null, "jYear");
+  if ($("#jMonth")) $("#jMonth").onchange = (e) => go(e.target.value, "jMonth");
 }
 
 function closeWeekDetail() {
@@ -758,6 +814,7 @@ function filterBar() {
       `<option value="${v}" ${v === distTolerance ? "selected" : ""}>${esc(t("filter.distance_hint", { pct: v }))}</option>`).join("")}</select>
     ${home ? `<button class="chip ${atHome ? "on" : ""}" id="fHome" aria-pressed="${atHome}"><span aria-hidden="true">🏠</span> ${esc(t("filter.home"))}</button>` : ""}
     <button class="chip ${pinned ? "on" : ""}" id="fPlace" aria-pressed="${pinned}"><span aria-hidden="true">📍</span> ${esc(t(home ? "filter.place" : "filter.place_or_home"))}</button>
+    <span class="jump" id="fJump"></span>
     <span class="muted num" id="fCount" ${filterActive() ? "" : "hidden"}></span>
     <button class="link" id="fClear" ${filterActive() ? "" : "hidden"}>${esc(t("filter.clear"))}</button>
   </div>`;
@@ -784,6 +841,7 @@ async function reloadList() {
 }
 
 function bindFilterBar() {
+  drawJump();
   let timer = null;
   $("#fDist").oninput = (e) => {
     clearTimeout(timer);
@@ -2592,10 +2650,11 @@ function periodGoalCard(g) {
   const lines = [];
   if (g.state === "done") lines.push(esc(t("goals.over_by", { value: v(g.done - g.target, 1) })));
   else {
-    const vsPlan = g.done - g.plan_today;
-    lines.push(esc(t(vsPlan < 0 ? "goals.behind_plan" : "goals.ahead_plan", { value: v(vsPlan, 1) })));
+    const plan = g.training_plan, vsPlan = g.done - (plan ? plan.due : g.plan_today);
+    lines.push(esc(t(vsPlan < 0 ? "goals.behind_plan" : "goals.ahead_plan", { value: v(vsPlan, 1) })) + (plan && plan.due < g.plan_today ? ` (${esc(t("goals.training_today_left"))})` : ""));
     lines.push(`<b>${esc(t(`goals.left_${g.period}`, { value: v(g.target - g.done, 1), days: g.remaining_days + 1, n: g.remaining_days + 1 }))}</b>`);
-    if (g.remaining_days > 0) lines.push(esc(t("goals.per_day", { value: v(g.need_per_day, 1) })));
+    if (plan) lines.push(esc(t(`goals.training_left_${g.period}`, { value: v(plan.left, 1) })) + (plan.short > g.target / 100 ? ` – ${esc(t("goals.training_short", { value: v(plan.short, 1) }))}` : ""));
+    else if (g.remaining_days > 0) lines.push(esc(t("goals.per_day", { value: v(g.need_per_day, 1) })));
   }
   const counted = g.history.filter((h) => !h.before_goal).length; // periods since the goal was set
   if (counted) lines.push(esc(t(`goals.hits_${g.period}`, { hits: g.hits, n: counted })) + (g.streak > 1 ? ` · ${esc(t(`goals.streak_${g.period}`, { n: g.streak }))}` : ""));
@@ -2611,7 +2670,7 @@ function periodGoalCard(g) {
     <div class="goal-head"><h2>${esc(goalTitle(g))}</h2><span class="goal-state ${g.state}">${esc(t(`goals.state.${g.state}`))}</span></div>
     <div class="goal-num num"><b>${esc(goalValue(g.done, g, 1))}</b> / ${esc(goalValue(g.target, g, 1))} <span class="muted">${goalPct(g)}%</span></div>
     ${goalBar(g)}
-    ${g.remaining_days ? `<div class="muted goal-plan">▲ ${esc(t("goals.plan_today", { value: goalValue(g.plan_today, g, 1) }))}</div>` : ""}
+    ${g.remaining_days ? `<div class="muted goal-plan">▲ ${esc(t("goals.plan_today", { value: goalValue(g.plan_today, g, 1) }))}${g.training_plan ? ` (${esc(t("goals.by_training"))})` : ""}</div>` : ""}
     <p class="goal-lines">${lines.join("<br>")}</p>
     ${rules.length ? `<p class="goal-lines goal-rules">${rules.join("<br>")}</p>` : ""}
     <div class="goal-chart" data-chart="${g.id}"></div>

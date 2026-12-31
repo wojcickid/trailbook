@@ -896,10 +896,11 @@ def create_app(
         max_distance: float | None = None,
         near: str | None = Query(default=None, pattern=r"^-?\d+(\.\d+)?,-?\d+(\.\d+)?$"),
         radius: float = Query(default=300, gt=0, le=50_000),
+        until: date | None = None,
     ) -> dict[str, Any]:
         """Activities page by page, sorted by date, distance, time, pace or elevation, for a sport group
         or source. Distances in metres; ``near=lat,lon`` keeps the routes that start within ``radius``
-        metres of that point."""
+        metres of that point; ``until`` (YYYY-MM-DD) leaves out the newer ones."""
         point = None
         if near:
             lat, lon = map(float, near.split(","))
@@ -907,7 +908,7 @@ def create_app(
                 raise HTTPException(400, "near out of range")
             point = (lat, lon)
         return stats.activities(
-            db, offset, limit, sort, order, group, source, min_distance, max_distance, point, radius
+            db, offset, limit, sort, order, group, source, min_distance, max_distance, point, radius, until
         )
 
     # --- activities added by hand, between two archive imports ---------------------------------

@@ -256,9 +256,12 @@ def activities(
     max_distance: float | None = None,
     near: tuple[float, float] | None = None,
     radius: float = 300,
+    until: date | None = None,
 ) -> dict[str, Any]:
-    """``near`` keeps the activities whose route starts within ``radius`` metres of that point; those
-    without a route (added by hand, or from an archive without files) are left out then."""
+    """``until`` starts the list at that day, for a jump to an older month; ``matching`` counts without it
+    and the first page lists the ``months`` with activities. ``near`` keeps the activities whose route
+    starts within ``radius`` metres of that point; those without a route (added by hand, or from an
+    archive without files) are left out then."""
     column = SORT_COLUMNS.get(sort, "start_date_local")
     direction = "ASC" if order == "asc" else "DESC"
     limit = max(1, min(limit, 200))
@@ -271,6 +274,12 @@ def activities(
         where, params = f"{where} AND distance <= ?", (*params, max_distance)
     if near is not None:
         where, params = f"{where} AND start_within(summary_polyline, ?, ?, ?)", (*params, *near, radius)
+    every, every_params = where, params
+    if until is not None:
+        where, params = (
+            f"{where} AND start_date_local < ?",
+            (*params, (until + timedelta(days=1)).isoformat()),
+        )
     with db.connect() as conn:
         conn.create_function("start_within", 4, _start_within, deterministic=True)
         rows = conn.execute(
@@ -280,7 +289,24 @@ def activities(
             (*params, limit, max(0, offset)),
         ).fetchall()
         total = conn.execute(f"SELECT COUNT(*) FROM activities WHERE {where}", params).fetchone()[0]
-    return {"total": total, "groups": group_counts(db), "items": [_with_group(dict(r)) for r in rows]}
+        months = None
+        if offset <= 0:
+            months = conn.execute(
+                f"SELECT substr(start_date_local, 1, 7) AS month, COUNT(*) FROM activities WHERE {every} "
+                "GROUP BY month ORDER BY month DESC",
+                every_params,
+            ).fetchall()
+        matching = total
+        if until is not None:
+            matching = conn.execute(
+                f"SELECT COUNT(*) FROM activities WHERE {every}", every_params
+            ).fetchone()[0]
+    return {
+        "total": total,
+        "matching": matching,
+        "groups": group_counts(db),
+        "items": [_with_group(dict(r)) for r in rows],
+    } | ({"months": [m for m, _ in months]} if months is not None else {})
 
 
 def _start_within(polyline: str | None, lat: float, lon: float, radius: float) -> bool:
@@ -1109,10 +1135,56 @@ def _rule(c: dict[str, Any]) -> dict[str, Any]:
     return {k: c.get(k) for k in keys}
 
 
+PLAN_SLACK = (0.05, 0.15)  # of the target: this far behind the training plan is still on track / close
+
+
+def _training_plan_share(
+    db: Database, start: date, end: date, today: date, target: float, ran_today: bool
+) -> dict[str, Any] | None:
+    """What a running distance goal asks for by today when the training plan says which days carry the
+    kilometres: following the plan is on track even with the long run on Sunday. Weeks without a planned
+    run get an even share. A plan of more than the target is scaled down to it. None without a plan."""
+    monday = start - timedelta(days=start.weekday())
+    sunday = end + timedelta(days=(7 - end.weekday()) % 7 - 1)
+    runs = [w for w in db.workouts(monday.isoformat(), sunday.isoformat()) if w["kind"] in RUN_KINDS]
+    inside = [w for w in runs if start.isoformat() <= w["date"] < end.isoformat()]
+    if target <= 0 or not inside or any(not w["distance"] for w in runs):
+        return None
+    planned: dict[str, float] = {}
+    for w in runs:
+        planned[w["date"]] = planned.get(w["date"], 0.0) + w["distance"]
+    covered = {date.fromisoformat(d) - timedelta(days=date.fromisoformat(d).weekday()) for d in planned}
+    days = [start + timedelta(days=i) for i in range((end - start).days)]
+    has_plan = [d - timedelta(days=d.weekday()) in covered for d in days]
+    share = [
+        planned.get(d.isoformat(), 0.0) if c else target / len(days)
+        for d, c in zip(days, has_plan, strict=True)
+    ]
+    scale = min(1.0, target / sum(share))
+    day = (today - start).days
+    # today's run counts once there is one, so the morning shows no shortfall
+    now = sum(share[: day + ran_today]) * scale
+    if day == len(days) - 1 and (ran_today or not share[day]):
+        now = target  # nothing more to come
+    todo = [
+        w["distance"]
+        for w in inside
+        if w["status"] is None
+        and (w["date"] > today.isoformat() or (w["date"] == today.isoformat() and not ran_today))
+    ]
+    return {
+        "today": sum(share[: day + 1]) * scale,
+        "now": now,
+        "left": sum(todo),
+        "covered": all(has_plan[day:]),  # the plan says what the rest of the period brings
+    }
+
+
 def period_goal_progress(
     db: Database, goal: dict[str, Any], today: date | None = None, history_periods: int | None = None
 ) -> dict[str, Any]:
-    """Where a weekly or monthly goal stands: done in the current period against an even plan, what is
+    """Where a weekly or monthly goal stands: done in the current period against the training plan (a
+    running distance with planned runs) or an even one, what is
     needed per day for the rest of it, and the finished periods before it (each against the target it
     had, hit or not, the streak)."""
     today = today or date.today()
@@ -1176,8 +1248,17 @@ def period_goal_progress(
     done = total(start, end)
     plan_today = target * (day + 1) / days
     plan_yesterday = target * day / days
+    training = None
+    if group == "run" and metric == "distance":
+        ran_today = per_day.get(today.isoformat(), 0.0) > 0
+        training = _training_plan_share(db, start, end, today, target, ran_today)
+    if training:
+        plan_today = training["today"]
     if done >= target:
         state = "done"
+    elif training:
+        behind = (training["now"] - done) / target
+        state = "on_track" if behind <= PLAN_SLACK[0] else "close" if behind <= PLAN_SLACK[1] else "behind"
     elif done >= plan_today:
         state = "on_track"
     elif done >= plan_yesterday:
@@ -1211,6 +1292,14 @@ def period_goal_progress(
         "day": day,
         "days": days,
         "plan_today": plan_today,
+        # by the training plan: due so far, planned for the rest, and what that leaves short of the target
+        "training_plan": {
+            "due": training["now"],
+            "left": training["left"],
+            "short": max(0.0, target - done - training["left"]) if training["covered"] else None,
+        }
+        if training
+        else None,
         "remaining_days": days - 1 - day,
         "need_per_day": max(0.0, target - done) / (days - day),
         "days_done": [

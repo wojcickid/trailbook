@@ -31,7 +31,8 @@ Bez kont, bez chmury, bez śledzenia.
   najaktywniejszy miesiąc i dzień tygodnia, pora dnia, najdłuższe i najwyższe aktywności, najlepsze wyniki
   na dystansach (z oznaczeniem rekordów życiowych) i kalendarz roku – dla wszystkich sportów albo jednej
   grupy (wtedy karta sportów dzieli ją na rodzaje, np. spacery i wędrówki).
-- **Aktywności**: lista na telefonie; na szerokim ekranie tabela z sortowaniem i panelem szczegółów.
+- **Aktywności**: na telefonie lista podzielona na tygodnie z sumami; na szerokim ekranie tygodnie z dniami
+  w kolumnach albo tabela z sortowaniem; skok do dowolnego roku i miesiąca.
 - **Plan treningowy**: treningi zaplanowane na dni – spokojny, długi, akcent, start, siła, inny sport albo
   wolne, z godziną, dystansem lub czasem i opisem – tydzień po tygodniu na tle tego, co zrobione: bieg
   w dniu zaplanowanego biegu zalicza trening, niezrobione są widoczne, a siłę w domu można odhaczyć ręcznie.
@@ -60,7 +61,8 @@ Bez kont, bez chmury, bez śledzenia.
     zawyża); w planie, na styk albo cel odjeżdża. Widoczne też na pulpicie. Do tego cele na każdy tydzień
     albo miesiąc: stała liczba, którą zmienisz od tego lub następnego okresu albo tylko na jeden (minione
     okresy zachowują swój cel), albo cel automatyczny – średnia z poprzednich tygodni lub miesięcy plus
-    kilka procent, w podanych granicach.
+    kilka procent, w podanych granicach. Cele na dystans biegu idą za planem treningowym, jeśli go masz,
+    a bez niego za równym podziałem na dni.
 - **Podsumowanie roku do udostępnienia**: obraz na Story i rolka (seria obrazów) na Instagram za dowolny
   rok – liczby, mapa tras, która nie zdradza, gdzie mieszkasz, miesiące, wyróżnienia, cele i trasy.
 - **Dwa układy**: na telefonie jedna kolumna i zakładki na dole, na komputerze menu z boku i siatka.

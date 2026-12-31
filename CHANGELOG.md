@@ -6,6 +6,17 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Activities: "Jump to" a year and month; the list starts there and goes on to the older ones.
+- Activities on phones are split by week, each with its running kilometres, time and number of activities.
+  On wide screens the weeks of all sports together show the running kilometres too.
+
+### Changed
+- Weekly and monthly goals for running distance follow the training plan when there is one: what is due by
+  today comes from the planned runs, not from an even share of every day, so a long run on Sunday no longer
+  makes the goal look lost from Monday on. The goal says how much the plan still brings and whether that is
+  enough. Without planned runs nothing changes.
+
 ## [0.36.0] - 2026-12-31
 
 ### Changed

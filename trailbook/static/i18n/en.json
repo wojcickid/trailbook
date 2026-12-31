@@ -821,5 +821,13 @@
   "set.plan_sub": "Deleting the plan",
   "set.plan_info": "Planned workouts: {n}, {from} – {to}.",
   "set.plan_none": "There is no training plan.",
-  "set.plan_hint": "Deletes the whole plan with all its blocks. A single workout or block is deleted in the Plan."
+  "set.plan_hint": "Deletes the whole plan with all its blocks. A single workout or block is deleted in the Plan.",
+  "act.jump": "Jump to",
+  "act.jump_latest": "latest",
+  "act.jump_month": "Month",
+  "goals.by_training": "by the training plan",
+  "goals.training_left_week": "In the training plan until the end of the week: {value}",
+  "goals.training_left_month": "In the training plan until the end of the month: {value}",
+  "goals.training_short": "{value} short of the goal",
+  "goals.training_today_left": "without today's run"
 }
