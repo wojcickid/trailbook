@@ -6,6 +6,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.37.0] - 2026-12-31
+
 ### Added
 - Activities: "Jump to" a year and month; the list starts there and goes on to the older ones.
 - Activities on phones are split by week, each with its running kilometres, time and number of activities.
