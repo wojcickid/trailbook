@@ -376,6 +376,11 @@ def create_app(
         syncer.trigger()
         return {"ok": True}
 
+    @app.get("/api/reset")
+    def reset_preview() -> dict[str, int]:
+        """How much a reset would delete."""
+        return db.stored_counts()
+
     @app.post("/api/reset")
     def reset() -> dict[str, bool]:
         """Disconnect Strava (revoking access), leave demo, delete all activities and credentials."""

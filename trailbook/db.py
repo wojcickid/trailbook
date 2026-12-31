@@ -713,6 +713,20 @@ class Database:
             conn.execute("DELETE FROM plan_blocks")
             conn.execute("DELETE FROM garmin_templates")
 
+    def stored_counts(self) -> dict[str, int]:
+        """What clear_activities would delete, for the question before it."""
+        tables = {
+            "activities": "activities",
+            "workouts": "plan_workouts",
+            "goals": "goals",
+            "races": "races",
+            "weights": "weights",
+        }
+        with self.connect() as conn:
+            return {
+                k: conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] for k, table in tables.items()
+            }
+
     def activity_count(self) -> int:
         with self.connect() as conn:
             return conn.execute("SELECT COUNT(*) FROM activities").fetchone()[0]

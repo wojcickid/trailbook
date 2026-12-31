@@ -92,10 +92,24 @@ def test_rate_limit_pauses_and_resumes(client, fake_strava):
 def test_reset_deauthorizes_and_deletes_everything(client, fake_strava):
     connect(client)
     client.app.state.syncer.run_once()
+    client.post(
+        "/api/goals",
+        json={
+            "year": date.today().year,
+            "period": "week",
+            "metric": "distance",
+            "target": 30000,
+            "sport_group": "run",
+        },
+    )
+    before = client.get("/api/reset").json()
+    assert before["activities"] == client.get("/api/status").json()["activities"] > 0
+    assert before["goals"] == len(client.get("/api/goals").json()["goals"]) == 1
     assert client.post("/api/reset").json() == {"ok": True}
     assert ("deauthorize", "acc") in fake_strava.calls
     s = client.get("/api/status").json()
     assert s["mode"] == "setup" and s["activities"] == 0 and s["setup"]["has_app"] is False
+    assert set(client.get("/api/reset").json().values()) == {0}
 
 
 def test_demo_mode(client):

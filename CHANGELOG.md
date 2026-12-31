@@ -6,6 +6,15 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- "Disconnect and delete all data" lists everything that goes (activities, planned workouts, goals, races,
+  weigh-ins) with the numbers, says what stays, and opens with "Cancel" selected.
+- On phones an activity picked on the dashboard or in the plan opens over it instead of moving to Activities.
+
+### Fixed
+- On phones "back" closes the open activity and returns to the same place, instead of leaving the view.
+- The labels of the weekly chart were tiny on phones: it is now drawn in its real width.
+
 ## [0.35.1] - 2026-12-31
 
 ### Changed

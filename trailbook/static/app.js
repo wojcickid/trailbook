@@ -190,6 +190,7 @@ async function boot() {
 }
 
 function route(notice) {
+  if (history.state?.detail) history.back(); // the view is drawn again without the details: drop their step
   const [view, ...rest] = (location.hash || "#dashboard").slice(1).split("/");
   if (view === "period") readPeriodHash(rest);
   if (view === "year") {
@@ -467,7 +468,8 @@ const climbRate = (elev, dist) => (units === "imperial" ? `${nf((elev * 3.28084)
 const hasClimb = (d) => d.measure === "distance" && d.group !== "swim";
 let weeklyMetric = (() => { try { return localStorage.getItem("trailbook.weeklyMetric") || "distance"; } catch { return "distance"; } })();
 
-function weeklyChart(weeks, d) {
+// drawn in the real width of its place, so the labels keep their size on a phone
+function weeklyChart(weeks, d, W) {
   const byTime = d.measure === "time", byClimb = hasClimb(d) && weeklyMetric === "elevation";
   // value shown on the bar: km (mi), hours for time groups, km for swimming too (short labels), m (ft) of climbing
   const value = (w) => (byClimb ? w.elevation_gain * (units === "imperial" ? 3.28084 : 1)
@@ -475,13 +477,14 @@ function weeklyChart(weeks, d) {
   const label = (w) => (byClimb ? `${elevation(w.elevation_gain)}${w.distance ? ` · ${climbRate(w.elevation_gain, w.distance)}` : ""}`
     : byTime ? hours(w.moving_time) : distanceOf(w.distance, d.group));
   weeks = weeks.map((w) => ({ ...w, v: value(w) }));
-  const W = 600, H = 170, B = 22, max = Math.max(0.001, ...weeks.map((w) => w.v));
-  const bw = W / weeks.length;
-  return `<svg class="bars" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(t("dash.weekly"))}">${weeks.map((w, i) => {
-    const h = ((H - B - 14) * w.v) / max, x = i * bw + 4, y = H - B - h;
-    return `<rect class="${i === weeks.length - 1 ? "now" : ""}" x="${x}" y="${y}" width="${bw - 8}" height="${Math.max(h, w.v ? 2 : 0)}" rx="3"><title>${esc(date(w.week_start, { day: "numeric", month: "short" }))}: ${label(w)}</title></rect>` +
-      (w.v ? `<text x="${x + (bw - 8) / 2}" y="${y - 4}" text-anchor="middle">${nf(w.v, w.v < 10 && (byTime || d.group === "swim") ? 1 : 0)}</text>` : "") +
-      (i % 2 === 0 ? `<text x="${x + (bw - 8) / 2}" y="${H - 6}" text-anchor="middle">${esc(date(w.week_start, { day: "numeric", month: "numeric" }))}</text>` : "");
+  const H = 190, B = 22, max = Math.max(0.001, ...weeks.map((w) => w.v));
+  const bw = W / weeks.length, gap = Math.min(8, bw / 5);
+  const every = Math.ceil(40 / bw); // dates that fit, always the current week
+  return `<svg class="bars" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(t("dash.weekly"))}">${weeks.map((w, i) => {
+    const h = ((H - B - 14) * w.v) / max, x = i * bw + gap / 2, y = H - B - h;
+    return `<rect class="${i === weeks.length - 1 ? "now" : ""}" x="${x}" y="${y}" width="${bw - gap}" height="${Math.max(h, w.v ? 2 : 0)}" rx="3"><title>${esc(date(w.week_start, { day: "numeric", month: "short" }))}: ${label(w)}</title></rect>` +
+      (w.v ? `<text x="${x + (bw - gap) / 2}" y="${y - 4}" text-anchor="middle">${nf(w.v, w.v < 10 && (byTime || d.group === "swim") ? 1 : 0)}</text>` : "") +
+      ((weeks.length - 1 - i) % every === 0 ? `<text x="${x + (bw - gap) / 2}" y="${H - 6}" text-anchor="middle">${esc(date(w.week_start, { day: "numeric", month: "numeric" }))}</text>` : "");
   }).join("")}</svg>`;
 }
 // last 7 days against the average week of the 4 weeks before (computed on the server)
@@ -541,7 +544,7 @@ async function renderDashboard() {
     weekly: `<div class="grid dash">
         <section class="card"><div class="weekly-head"><h2>${esc(t(byTime ? "dash.weekly_time" : hasClimb(d) && weeklyMetric === "elevation" ? "dash.weekly_elevation" : "dash.weekly"))}</h2>
           ${hasClimb(d) ? `<div class="seg">${["distance", "elevation"].map((m) => `<button class="${m === weeklyMetric ? "on" : ""}" data-wm="${m}">${m === "distance" ? (units === "imperial" ? "mi" : "km") : `↑ ${units === "imperial" ? "ft" : "m"}`}</button>`).join("")}</div>` : ""}</div>
-          ${weeklyChart(d.weekly, d)}
+          <div id="weeklyChart" class="weekly-chart"></div>
           ${hasClimb(d) && weeklyMetric === "elevation" ? climbLine(d.weekly) : ""}
           <div class="muted" style="font-size:14px">${esc(t("dash.streak", { n: d.streak_weeks }))}</div></section>
         <section class="card"><h2>${esc(t("dash.recent"))}</h2><ul class="list">${d.recent.map(activityRow).join("")}</ul></section>
@@ -557,7 +560,8 @@ async function renderDashboard() {
       ${sourcesLine()}${garminLine()}
       ${ordered(DASHBOARD_BLOCKS, status.settings.dashboard_order).map((k) => blocks[k]).join("")}
     </div>`;
-  view.querySelectorAll(".list li").forEach((li) => (li.onclick = () => { location.hash = "#activities"; pendingDetail = +li.dataset.id; }));
+  view.querySelectorAll(".list li").forEach((li) => (li.onclick = () => openActivity(+li.dataset.id)));
+  $("#weeklyChart").innerHTML = weeklyChart(d.weekly, d, Math.max(260, $("#weeklyChart").clientWidth));
   renderCalendarCard(d.group);
   renderGoalTiles();
   renderWeightTile();
@@ -857,9 +861,30 @@ async function pickPlace() {
   }
 }
 
+// Details that cover the view (phones, narrow windows) are a step in the history, so "back" closes them
+// and the view below stays as it was. The address does not change; the step is marked in history.state.
+const detailCovers = () => { const el = $("#side .detail"); return !!el && getComputedStyle(el).position === "fixed"; };
+window.addEventListener("popstate", (e) => {
+  if (e.state?.detail) showDetail(e.state.detail); // "forward"
+  else if (detailCovers()) hideDetail();
+});
+
+// an activity picked outside the lists: over the current view on a phone, in Activities on a wide screen
+async function openActivity(id) {
+  if (planWide.matches) { location.hash = "#activities"; pendingDetail = id; return; }
+  const seq = navSeq;
+  let a = null;
+  try { a = await fullActivity({ id }); } catch { /* Activities says what is wrong */ }
+  if (seq !== navSeq) return; // the user moved on meanwhile
+  if (!a) { location.hash = "#activities"; return; }
+  if (!$("#side")) $("#view").insertAdjacentHTML("beforeend", '<div class="acts-wrap"><div class="side" id="side"></div></div>');
+  detailPool = [a];
+  showDetail(id);
+}
+
 async function showDetail(id, { noMap = false } = {}) {
   const a = detailPool.find((x) => x.id === id);
-  if (!a || ($("#actWeeks") && !openWeekDetail(id))) return;
+  if (!a || ($("#actWeeks") && !openWeekDetail(id)) || !$("#side")) return;
   document.querySelectorAll("#actRows tr").forEach((tr) => tr.classList.toggle("on", +tr.dataset.id === id));
   const hr = !a.average_heartrate ? "" : a.max_heartrate ? t("act.avg_max", { avg: Math.round(a.average_heartrate), max: Math.round(a.max_heartrate) })
     : t("act.avg", { avg: Math.round(a.average_heartrate) });
@@ -884,6 +909,7 @@ async function showDetail(id, { noMap = false } = {}) {
       <button id="editManual">${esc(t("manual.edit"))}</button> <button class="danger" id="deleteManual">${esc(t("manual.delete"))}</button></div>` : ""}
     ${a.source === "strava" || a.source === "archive" ? `<a class="strava-link" href="https://www.strava.com/activities/${a.id}" target="_blank" rel="noopener">${esc(t("act.view_on_strava"))}</a>` : ""}
   </div>`;
+  if (detailCovers()) history[history.state?.detail ? "replaceState" : "pushState"]({ detail: id }, "");
   if (!noMap && a.distance && a.source !== "manual") detailMap(a);
   if (a.source !== "manual") detailExtras(a);
   raceButton(a);
@@ -894,20 +920,29 @@ async function showDetail(id, { noMap = false } = {}) {
     await afterManualChange();
   });
   setTimeout(() => heatMap?.invalidateSize(), 0); // on the map view the details column narrows the map
-  $("#closeDetail").onclick = () => {
+  $("#closeDetail").onclick = (e) => {
+    if (history.state?.detail) {
+      e.currentTarget.disabled = true; // a second tap would leave the view
+      history.back(); // popstate closes it
+      return;
+    }
     if ($("#actWeeks")) {
       const cell = $(`#actWeeks [data-id="${id}"]`);
       closeWeekDetail();
       cell?.focus();
       return;
     }
-    if (picked) { picked.setStyle(routeStyle); picked = null; }
-    setTimeout(() => heatMap?.invalidateSize(), 0);
-    // on the map the column disappears so the map takes the width back; elsewhere a hint takes its place
-    const hint = window.matchMedia("(min-width: 1280px)").matches && !location.hash.startsWith("#map");
-    $("#side").innerHTML = hint ? `<div class="card muted">${esc(t("act.select"))}</div>` : "";
-    document.querySelectorAll("#actRows tr.on").forEach((tr) => tr.classList.remove("on"));
+    hideDetail();
   };
+}
+
+function hideDetail() {
+  if (picked) { picked.setStyle(routeStyle); picked = null; }
+  setTimeout(() => heatMap?.invalidateSize(), 0);
+  // on the map the column disappears so the map takes the width back; elsewhere a hint takes its place
+  const hint = window.matchMedia("(min-width: 1280px)").matches && !location.hash.startsWith("#map");
+  $("#side").innerHTML = hint ? `<div class="card muted">${esc(t("act.select"))}</div>` : "";
+  document.querySelectorAll("#actRows tr.on").forEach((tr) => tr.classList.remove("on"));
 }
 
 // ---------- activities added by hand (archive mode: between two imports of the Strava archive) ----------
@@ -1021,8 +1056,10 @@ async function afterManualChange(openId = null) {
   acts = { ...acts, groups: {} };
   racesCache = null;
   if (openId !== null) pendingDetail = openId;
-  if (location.hash.startsWith("#activities")) renderActivities();
-  else location.hash = "#activities";
+  if (location.hash.startsWith("#activities")) {
+    if (openId === null && history.state?.detail) history.back(); // the deleted activity was open
+    renderActivities();
+  } else location.hash = "#activities";
 }
 
 // "Archive up to 9 Oct · +3 added by hand" on the dashboard, only while there are any
@@ -3295,7 +3332,7 @@ async function renderPlan() {
     renderPlan().then(() => $(`.pg-item[data-w="${picked}"]`)?.focus({ preventScroll: true }))
       .then(() => $(".pg-detail", view)?.scrollIntoView({ block: "nearest" }));
   }));
-  view.querySelectorAll(".extra[data-id], .pw-detail .list li").forEach((li) => (li.onclick = () => { location.hash = "#activities"; pendingDetail = +li.dataset.id; }));
+  view.querySelectorAll(".extra[data-id], .pw-detail .list li").forEach((li) => (li.onclick = () => openActivity(+li.dataset.id)));
   const open = byId[planOpen];
   if (open) {
     view.querySelectorAll("[data-status]").forEach((b) => (b.onclick = async () => {
@@ -3892,7 +3929,8 @@ const SETTINGS = {
     html: () => {
       const source = { archive: status.garmin?.connected ? "set.archive_garmin_mode" : "set.archive_mode", garmin: "set.garmin_mode", demo: "set.demo_active" }[status.mode];
       return `<section class="card">${source ? `<p style="margin-top:0">${esc(t(source))}</p>` : ""}
-        <button class="danger" id="reset">${esc(t(status.mode === "demo" ? "set.reset_demo" : "set.reset"))}</button></section>`;
+        <button class="danger" id="reset">${esc(t(status.mode === "demo" ? "set.reset_demo" : "set.reset"))}</button>
+        <div class="msg bad" id="resetMsg" role="alert"></div></section>`;
     },
   },
   about: {
@@ -3949,34 +3987,59 @@ async function bindPlanSettings() {
   button.onclick = () => planDeleteForm(what, onGarmin() && workouts.some((w) => w.garmin));
 }
 
-// the whole plan goes only after a second, deliberate click: the dialog opens with "Cancel" focused
-function planDeleteForm(what, sent) {
+// for what cannot be undone: a second, deliberate click, the dialog opens with "Cancel" focused
+function confirmDialog({ title, body, ok, error, run }) {
   const dlg = document.createElement("dialog");
   dlg.className = "manual-dialog";
-  dlg.innerHTML = `<h2>${esc(t("plan.delete_all_confirm"))}</h2>
-    <p>${esc(t("plan.delete_all_what", what))}</p>
-    ${sent ? `<label class="goal-dash"><input type="checkbox" id="pdGarmin"> ${esc(t("plan.delete_all_garmin"))}</label>` : ""}
-    <div class="msg bad" id="pdMsg" role="alert"></div>
-    <div class="dialog-buttons"><button type="button" id="pdCancel" autofocus>${esc(t("manual.cancel"))}</button><button type="button" class="danger" id="pdOk">${esc(t("plan.delete_all_ok"))}</button></div>`;
+  dlg.innerHTML = `<h2>${esc(title)}</h2>${body}
+    <div class="msg bad" id="cdMsg" role="alert"></div>
+    <div class="dialog-buttons"><button type="button" id="cdCancel" autofocus>${esc(t("manual.cancel"))}</button><button type="button" class="danger" id="cdOk">${esc(ok)}</button></div>`;
   document.body.append(dlg);
   dlg.addEventListener("close", () => dlg.remove());
-  $("#pdCancel", dlg).onclick = () => dlg.close();
-  $("#pdOk", dlg).onclick = async () => {
-    const fromGarmin = !!$("#pdGarmin", dlg)?.checked;
-    $("#pdOk", dlg).disabled = true;
-    try {
-      await api("DELETE", `/api/plan${fromGarmin ? "?garmin=true" : ""}`);
-    } catch {
-      $("#pdOk", dlg).disabled = false;
-      $("#pdMsg", dlg).textContent = t("plan.delete_all_error");
+  $("#cdCancel", dlg).onclick = () => dlg.close();
+  $("#cdOk", dlg).onclick = async () => {
+    $("#cdOk", dlg).disabled = true;
+    try { await run(dlg); } catch {
+      $("#cdOk", dlg).disabled = false;
+      $("#cdMsg", dlg).textContent = error;
       return;
     }
-    if (fromGarmin) watchGarminPlan();
-    planBlock = planOpen = null;
     dlg.close();
-    renderSettings();
   };
   dlg.showModal();
+}
+
+function planDeleteForm(what, sent) {
+  confirmDialog({
+    title: t("plan.delete_all_confirm"),
+    body: `<p>${esc(t("plan.delete_all_what", what))}</p>
+      ${sent ? `<label class="goal-dash"><input type="checkbox" id="pdGarmin"> ${esc(t("plan.delete_all_garmin"))}</label>` : ""}`,
+    ok: t("plan.delete_all_ok"), error: t("plan.delete_all_error"),
+    run: async (dlg) => {
+      const fromGarmin = !!$("#pdGarmin", dlg)?.checked;
+      await api("DELETE", `/api/plan${fromGarmin ? "?garmin=true" : ""}`);
+      if (fromGarmin) watchGarminPlan();
+      planBlock = planOpen = null;
+      renderSettings();
+    },
+  });
+}
+
+// says all that goes, not only the activities
+async function resetForm() {
+  const button = $("#reset"), msg = $("#resetMsg");
+  button.disabled = true; // no second dialog while the numbers load
+  msg.textContent = "";
+  let counts;
+  try { counts = await api("GET", "/api/reset"); } catch { msg.textContent = t("error.load"); return; } finally { button.disabled = false; }
+  const rows = Object.entries(counts).filter(([, n]) => n).map(([k, n]) => `<li>${esc(t(`set.reset_n.${k}`))}: <b class="num">${nf(n, 0)}</b></li>`);
+  confirmDialog({
+    title: t("set.reset_confirm"),
+    body: `${rows.length ? `<p>${esc(t("set.reset_what"))}</p><ul>${rows.join("")}</ul>` : ""}
+      ${status.mode === "strava" ? `<p>${esc(t("set.reset_strava"))}</p>` : ""}${onGarmin() ? `<p>${esc(t("set.reset_garmin"))}</p>` : ""}
+      <p>${esc(t("set.reset_undo"))}</p>`,
+    ok: t("set.reset_ok"), error: t("set.reset_error"), run: resetAll,
+  });
 }
 
 function bindSettings(section) {
@@ -4010,7 +4073,7 @@ function bindSettings(section) {
     renderSettings();
   }; });
   bindOrderLists();
-  on("#reset", "click", () => resetAll(status.mode !== "demo"));
+  on("#reset", "click", () => (status.mode === "demo" ? resetAll() : resetForm()));
   on("#forgetHome", "click", async () => {
     await api("PUT", "/api/settings", { home: null });
     if (samePlace(acts.filter.place, status.settings.home)) acts.filter.place = null;
@@ -4023,11 +4086,10 @@ function bindSettings(section) {
   on("#syncNow", "click", async () => { await api("POST", "/api/sync"); status = await api("GET", "/api/status"); status.sync.running = true; renderBanner(); });
 }
 
-async function resetAll(confirmFirst = false) {
+async function resetAll() {
+  await api("POST", "/api/reset");
   dashGroup = null;
   acts = { ...acts, group: null, groups: {} };
-  if (confirmFirst === true && !confirm(t("set.reset_confirm"))) return;
-  await api("POST", "/api/reset");
   location.hash = "";
   boot();
 }
