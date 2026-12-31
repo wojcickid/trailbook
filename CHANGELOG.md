@@ -6,6 +6,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.36.0] - 2026-12-31
+
 ### Changed
 - "Disconnect and delete all data" lists everything that goes (activities, planned workouts, goals, races,
   weigh-ins) with the numbers, says what stays, and opens with "Cancel" selected.
