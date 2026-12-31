@@ -6,6 +6,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.35.1] - 2026-12-31
+
 ### Changed
 - "About" in Settings opens the changelog straight from the list, without a screen with a single link
   between; the version and the licence are in the list.
