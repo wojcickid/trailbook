@@ -1711,8 +1711,8 @@ def default_block(blocks: list[dict[str, Any]]) -> dict[str, Any] | None:
 
 
 def plan_today(db: Database, today: date | None = None) -> dict[str, Any] | None:
-    """For the dashboard: this week of the plan, today's workouts and the next one. None without a plan
-    for this week."""
+    """For the dashboard: this week of the plan with its workouts, today's and the next one. None without a
+    plan for this week."""
     today = today or date.today()
     monday = today - timedelta(days=today.weekday())
     week = plan(db, monday, monday + timedelta(days=6), today)["weeks"][0]
@@ -1725,6 +1725,7 @@ def plan_today(db: Database, today: date | None = None) -> dict[str, Any] | None
     return {
         "week": {k: v for k, v in week.items() if k != "workouts"} | {"workouts": len(week["workouts"])},
         "today": [w for w in week["workouts"] if w["date"] == today.isoformat()],
+        "days": week["workouts"],
         "next": upcoming[0] if upcoming else None,
     }
 

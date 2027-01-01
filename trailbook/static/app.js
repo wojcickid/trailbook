@@ -521,6 +521,22 @@ function climbLine(weeks) {
 
 let dashGroup = null; // null: the server picks the default group
 const DASHBOARD_BLOCKS = ["summary", "plan", "load", "goals", "weight", "weekly", "calendar"]; // default order
+const DASHBOARD_CARDS = ["load", "goals", "weight"]; // the small cards, beside the plan on wide screens
+const dashWide = window.matchMedia("(min-width: 900px)");
+dashWide.addEventListener("change", () => { if (["", "#", "#dashboard"].includes(location.hash)) route(); });
+
+// Wide screens: the plan with the small cards beside it, and the charts with the recent activities beside
+// them. The chosen order holds within each of these parts, and a part stands where its first block does.
+function dashboardWide(keys, blocks) {
+  const part = (k) => (k === "plan" || DASHBOARD_CARDS.includes(k) ? "cards" : k === "summary" ? "summary" : "charts");
+  const html = (list) => keys.filter((k) => list.includes(k)).map((k) => blocks[k]).join("");
+  const parts = {
+    summary: blocks.summary,
+    cards: `<div class="dash-cards">${blocks.plan}<div class="dash-small">${html(DASHBOARD_CARDS)}</div></div>`,
+    charts: `<div class="grid dash"><div class="grid">${html(["weekly", "calendar"])}</div>${blocks.recent}</div>`,
+  };
+  return [...new Set(keys.map(part))].map((k) => parts[k]).join("");
+}
 
 async function renderDashboard() {
   const view = $("#view");
@@ -541,24 +557,23 @@ async function renderDashboard() {
     load: loadTile(d),
     goals: '<div id="goalTiles" class="goal-tiles" hidden></div>',
     weight: '<a id="weightTile" class="card goal-tile" href="#weight" hidden></a>',
-    weekly: `<div class="grid dash">
-        <section class="card"><div class="weekly-head"><h2>${esc(t(byTime ? "dash.weekly_time" : hasClimb(d) && weeklyMetric === "elevation" ? "dash.weekly_elevation" : "dash.weekly"))}</h2>
+    weekly: `<section class="card"><div class="weekly-head"><h2>${esc(t(byTime ? "dash.weekly_time" : hasClimb(d) && weeklyMetric === "elevation" ? "dash.weekly_elevation" : "dash.weekly"))}</h2>
           ${hasClimb(d) ? `<div class="seg">${["distance", "elevation"].map((m) => `<button class="${m === weeklyMetric ? "on" : ""}" data-wm="${m}">${m === "distance" ? (units === "imperial" ? "mi" : "km") : `↑ ${units === "imperial" ? "ft" : "m"}`}</button>`).join("")}</div>` : ""}</div>
           <div id="weeklyChart" class="weekly-chart"></div>
           ${hasClimb(d) && weeklyMetric === "elevation" ? climbLine(d.weekly) : ""}
-          <div class="muted" style="font-size:14px">${esc(t("dash.streak", { n: d.streak_weeks }))}</div></section>
-        <section class="card"><h2>${esc(t("dash.recent"))}</h2><ul class="list">${d.recent.map(activityRow).join("")}</ul></section>
-      </div>`,
+          <div class="muted" style="font-size:14px">${esc(t("dash.streak", { n: d.streak_weeks }))}</div></section>`,
+    recent: `<section class="card"><h2>${esc(t("dash.recent"))}</h2><ul class="list">${d.recent.map(activityRow).join("")}</ul></section>`,
     calendar: `<section class="card">
         <div class="cal-head"><h2>${esc(t("cal.title"))}</h2><a href="#year/${new Date().getFullYear()}">${esc(t("year.link"))} →</a></div>
         <div class="cal-scroll" id="cal"></div>${calendarLegend()}
       </section>`,
   };
+  const keys = ordered(DASHBOARD_BLOCKS, status.settings.dashboard_order);
   view.innerHTML = `
     <div class="grid">
       ${groupChips(d.groups, d.group)}
       ${sourcesLine()}${garminLine()}
-      ${ordered(DASHBOARD_BLOCKS, status.settings.dashboard_order).map((k) => blocks[k]).join("")}
+      ${dashWide.matches ? dashboardWide(keys, blocks) : keys.map((k) => blocks[k] + (k === "weekly" ? blocks.recent : "")).join("")}
     </div>`;
   view.querySelectorAll(".list li").forEach((li) => (li.onclick = () => openActivity(+li.dataset.id)));
   $("#weeklyChart").innerHTML = weeklyChart(d.weekly, d, Math.max(260, $("#weeklyChart").clientWidth));
@@ -3656,15 +3671,18 @@ function importPlanForm() {
 function planTile(p) {
   if (!p) return "";
   const wk = p.week;
-  const line = (w) => `<div class="plan-tile-row state-${w.state}"><span>${KIND_ICON[w.kind]} ${esc(w.title || t(`plan.kind.${w.kind}`))}${w.time ? ` <span class="muted">${esc(w.time)}</span>` : ""}</span>
+  const line = (w, day = "") => `<div class="plan-tile-row state-${w.state}"><span>${day && `<b class="day">${esc(day)}</b> `}${KIND_ICON[w.kind]} ${esc(w.title || t(`plan.kind.${w.kind}`))}${w.time ? ` <span class="muted">${esc(w.time)}</span>` : ""}</span>
     <span class="num">${STATE_MARK[w.state] && w.state !== "today" ? `${STATE_MARK[w.state]} ` : ""}${esc(w.state === "done" && w.activities?.length ? distance(doneDistance(w), 1) : planWhat(w))}</span></div>`;
   const next = p.next ? `${planDay(p.next.date)}${p.next.time ? ` ${p.next.time}` : ""} · ${KIND_ICON[p.next.kind]} ${p.next.title || t(`plan.kind.${p.next.kind}`)}${planWhat(p.next) ? ` · ${planWhat(p.next)}` : ""}` : "";
+  // beside the small cards there is room for the whole week; the next workout then only when it is after it
+  const week = () => p.days.map((w, i) => line(w, p.days[i - 1]?.date === w.date ? "\u00a0" : planDay(w.date, { weekday: "short" }))).join("");
+  const after = p.next && p.next.date > wk.end;
   return `<a class="card plan-tile" href="#plan">
     <div class="goal-tile-head"><span>🗓️ ${esc(t("plan.dash"))}</span>${wk.planned_distance ? `<b class="num">${distance(wk.done_distance)} / ${distance(wk.planned_distance)}</b>` : ""}</div>
     ${wk.planned_distance ? `<div class="goal-bar small"><div style="width:${Math.min(100, (wk.done_distance / wk.planned_distance) * 100)}%"></div></div>` : ""}
-    <div class="lbl">${esc(t("plan.dash_today"))}</div>
-    ${p.today.length ? p.today.map(line).join("") : `<div class="sub">${esc(t("plan.dash_free"))}</div>`}
-    ${next ? `<div class="sub">${esc(t("plan.dash_next", { what: next }))}</div>` : ""}
+    ${dashWide.matches ? `<div class="plan-tile-week">${week()}</div>` : `<div class="lbl">${esc(t("plan.dash_today"))}</div>
+    ${p.today.length ? p.today.map((w) => line(w)).join("") : `<div class="sub">${esc(t("plan.dash_free"))}</div>`}`}
+    ${next && (!dashWide.matches || after) ? `<div class="sub">${esc(t("plan.dash_next", { what: next }))}</div>` : ""}
   </a>`;
 }
 

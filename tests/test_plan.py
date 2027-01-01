@@ -154,7 +154,8 @@ def test_demo_has_a_plan_and_leaving_it_clears_the_plan(client):
     client.post("/api/setup/demo")
     p = client.get("/api/plan").json()
     assert sum(len(wk["workouts"]) for wk in p["weeks"]) == len(demo.plan())
-    assert client.get("/api/dashboard").json()["plan"]["week"]["workouts"] == 5
+    tile = client.get("/api/dashboard").json()["plan"]
+    assert tile["week"]["workouts"] == len(tile["days"]) == 5
     client.post("/api/reset")
     assert client.get("/api/plan").json()["range"] is None
 

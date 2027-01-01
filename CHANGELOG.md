@@ -6,6 +6,12 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- Dashboard on wide screens: the training plan takes one half, with the training load, goals and weight as
+  small cards beside it, and the calendar stands under the weekly chart, next to the recent activities. The
+  order chosen in Settings holds within these parts; phones look as before.
+- The plan card on wide screens shows the whole week day by day, not only today's workout and the next one.
+
 ## [0.37.0] - 2026-12-31
 
 ### Added

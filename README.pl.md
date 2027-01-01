@@ -36,7 +36,7 @@ Bez kont, bez chmury, bez śledzenia.
 - **Plan treningowy**: treningi zaplanowane na dni – spokojny, długi, akcent, start, siła, inny sport albo
   wolne, z godziną, dystansem lub czasem i opisem – tydzień po tygodniu na tle tego, co zrobione: bieg
   w dniu zaplanowanego biegu zalicza trening, niezrobione są widoczne, a siłę w domu można odhaczyć ręcznie.
-  Każdy tydzień porównuje kilometry z planu i przebiegnięte, pulpit pokazuje dzisiejszy i następny trening.
+  Każdy tydzień porównuje kilometry z planu i przebiegnięte, pulpit pokazuje dzisiejszy i następny trening (na komputerze cały tydzień).
   Treningi dodajesz pojedynczo albo wczytujesz cały plan z JSON (to samo robi `POST /api/plan`). Wczytany
   plan z nazwą staje się **blokiem** („Q4”, „Styczeń”…): plan otwiera się na bieżącym bloku z jego
   podsumowaniem, a lista bloków pokazuje, jak poszedł każdy; bloki nie nachodzą na siebie. Przy

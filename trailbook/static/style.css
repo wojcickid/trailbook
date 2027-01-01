@@ -378,6 +378,24 @@ table.acts { display: none; }
   .hls { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .period-head h1 { flex: none; min-width: 300px; text-align: left; }
   .dash { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; }
+  /* dashboard: the plan on one half, the small cards on the other (below it on narrower screens); without
+     a plan they take the whole row */
+  .dash-cards { display: grid; gap: 12px; grid-auto-columns: minmax(0, 1fr); }
+  .dash-small { display: flex; flex-wrap: wrap; gap: 12px; }
+  .dash-small > .card, .dash-small .goal-tiles > .card { flex: 1 1 240px; min-width: 0; }
+  .dash-small .goal-tiles:not([hidden]) { display: contents; }
+  .dash-small .load-row .k { min-width: 76px; flex: none; }
+  .dash-small .goal-tile-head .num { flex: none; }
+  .dash-small .weight-changes { gap: 2px 16px; }
+  .plan-tile-week { margin-top: 8px; }
+  .plan-tile-week .plan-tile-row { padding: 4px 8px; margin: 0 -8px; border-radius: 8px; }
+  .plan-tile-week .plan-tile-row > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .plan-tile-week .plan-tile-row > .num { flex: none; }
+  .plan-tile-week .day { display: inline-block; width: 52px; font-weight: 600; text-transform: capitalize; }
+  .plan-tile-week .state-today { background: var(--accent-soft); }
+  .plan-tile-week .state-missed .num { color: var(--bad); }
+  .plan-tile-week .state-skipped { color: var(--muted); }
+  .dash-small:not(:has(> .card:not([hidden]), > .goal-tiles:not([hidden]))) { display: none; }
   .list li { padding: 10px 2px; }
   .acts-wrap { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .acts-wrap.with-table .list { display: none; }
@@ -391,6 +409,7 @@ table.acts { display: none; }
   .detail { position: static; inset: auto; z-index: auto; overflow: visible; }
   .detail .close { display: none; }
 }
+@media (min-width: 1100px) { .dash-cards { grid-auto-flow: column; } }
 @media (min-width: 1280px) {
   .acts-wrap { grid-template-columns: minmax(0, 1fr) 360px; align-items: start; }
   .acts-wrap .side { position: sticky; top: 24px; }

@@ -36,7 +36,7 @@ No accounts, no cloud, no tracking.
 - **Training plan**: workouts planned on days – easy, long, hard, race, strength, cross-training or rest,
   with a time, distance or duration and notes – shown week by week against what you did: runs on the day
   of a planned run count as done, missed ones show up, and strength at home can be ticked by hand. Each
-  week compares planned and run kilometres, the dashboard shows today's workout and the next one. Add
+  week compares planned and run kilometres, the dashboard shows today's workout and the next one (the whole week on wide screens). Add
   workouts one by one or import a whole plan as JSON (`POST /api/plan` does the same). Name the import
   and it becomes a **block** of the plan ("Q4", "January"…): the plan opens on the current block with
   its own totals, and a list of blocks shows how each went; blocks never overlap. With Garmin
