@@ -6,6 +6,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.38.0] - 2027-01-02
+
 ### Changed
 - Dashboard on wide screens: the training plan takes one half, with the training load, goals and weight as
   small cards beside it, and the calendar stands under the weekly chart, next to the recent activities. The
